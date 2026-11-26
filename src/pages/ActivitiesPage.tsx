@@ -118,6 +118,16 @@ const ActivitiesPage: React.FC = () => {
     });
   }, [filteredEvents]);
 
+  const yearSpanLabel = useMemo(() => {
+    const numericYears = groupedByYear
+      .map(([y]) => Number(y))
+      .filter((y) => !Number.isNaN(y) && y > 0);
+    if (numericYears.length === 0) return '2021 – 2027';
+    const maxYear = Math.max(...numericYears);
+    const minYear = Math.min(...numericYears);
+    return maxYear === minYear ? `${maxYear}` : `${maxYear} – ${minYear}`;
+  }, [groupedByYear]);
+
   // Reset expand-all indicator when filter changes
   useEffect(() => {
     setAllExpanded(false);
@@ -159,7 +169,7 @@ const ActivitiesPage: React.FC = () => {
       <>
         <PageHeader
           title="Our Activities"
-          description="Chronicle of Sierra Leone Aquatics milestones, competitions, clinics, and programmes from 2021 to 2026."
+          description="Chronicle of Sierra Leone Aquatics milestones, competitions, clinics, and upcoming international events."
           image="https://i.ibb.co/zzN3ygJ/Screenshot-2025-05-22-at-10-27-22-PM.png"
         />
         <section className="section bg-white">
@@ -177,7 +187,7 @@ const ActivitiesPage: React.FC = () => {
     <>
       <PageHeader
         title="Our Activities"
-        description="Chronicle of Sierra Leone Aquatics milestones, competitions, clinics, and programmes from 2021 to 2026."
+        description="Chronicle of Sierra Leone Aquatics milestones, competitions, clinics, and upcoming international events."
         image="https://i.ibb.co/zzN3ygJ/Screenshot-2025-05-22-at-10-27-22-PM.png"
       />
 
@@ -188,10 +198,10 @@ const ActivitiesPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-600 mb-1.5">
-                  2026 – 2021 Activity Timeline
+                  {yearSpanLabel} Activity Timeline
                 </p>
                 <h2 className="text-2xl md:text-3xl font-bold text-slate-900 font-heading">
-                  Federation Milestones
+                  Federation Milestones &amp; Calendar
                 </h2>
               </div>
 
@@ -273,14 +283,23 @@ const ActivitiesPage: React.FC = () => {
                     const badgeStyle =
                       CATEGORY_BADGE_STYLES[categoryKey] ||
                       'bg-slate-100 text-slate-700 border-slate-200';
-                    const dateLabel = event.display_date || formatFallbackDate(event.date);
+                    const rawDateLabel = event.display_date || formatFallbackDate(event.date);
+                    const isUpcoming =
+                      /\bupcoming\b/i.test(rawDateLabel) ||
+                      (Boolean(event.date) &&
+                        new Date(`${event.date}T23:59:59`).getTime() >= Date.now());
+                    const dateLabel = rawDateLabel.replace(/\s*\(upcoming\)\s*/i, '').trim();
 
                     return (
                       <div key={event.id} className="relative">
                         {/* Timeline Rail Dot */}
                         <span
                           aria-hidden="true"
-                          className="absolute -left-[31px] sm:-left-[39px] top-5 h-3 w-3 rounded-full bg-white border-2 border-primary-600 ring-4 ring-white"
+                          className={`absolute -left-[31px] sm:-left-[39px] top-5 h-3 w-3 rounded-full border-2 ring-4 ring-white ${
+                            isUpcoming
+                              ? 'bg-emerald-500 border-emerald-600'
+                              : 'bg-white border-primary-600'
+                          }`}
                         />
 
                         <details className="timeline-details group rounded-xl border border-slate-200/90 bg-white hover:border-slate-300 open:border-primary-300/90 open:bg-slate-50/40 transition-colors">
@@ -296,6 +315,11 @@ const ActivitiesPage: React.FC = () => {
                                   <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
                                     <Calendar size={12} aria-hidden="true" />
                                     {dateLabel}
+                                  </span>
+                                )}
+                                {isUpcoming && (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                    Upcoming
                                   </span>
                                 )}
                                 {event.category && (

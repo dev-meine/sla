@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **2026-11-25**: Added upcoming 2026–2027 international events to Supabase `public.events` and updated the Activities Timeline & Homepage Calendar (`ActivitiesPage.tsx`, `ActivitiesHighlight.tsx`):
+  - Added **2026 Hancock Prospecting Queensland Championships** (Brisbane, 12–18 Dec 2026), **WA State Championships — Perth 2026** (Perth, 18–22 Dec 2026), **World Aquatics Open Water Swimming World Cup 2026/27** (Somabay, Ibiza, Golfo Aranci, Setúbal; Mar–May 2027), and **World Aquatics Championships — Budapest 2027 (Open Water Swimming)** (3–8 Jul 2027), and refreshed **World Aquatics Swimming Championships (25m) — Beijing 2026** (1–6 Dec 2026).
+  - Updated `ActivitiesPage.tsx` to dynamically compute the timeline year span (`2027 – 2021`) and display an **Upcoming** pill badge on scheduled future events; updated `ActivitiesHighlight.tsx` to show the year in homepage calendar cards and parse dates in local time without UTC shift.
 - **2026-11-25**: Added Official Governance Documents section to the Executive Board page (`src/pages/BoardPage.tsx`, `public/documents/fina-approved-constitution.pdf`, `public/documents/2021-congress-minutes.pdf`):
   - Added view and download cards for **FINA Approved Constitution** (cleaned PDF title metadata removing "Amended", 13 pages) and **2021 Congress Minutes** (General Assembly minutes of 23 October 2021, 6 pages).
 - **2026-11-24**: Enforced official Executive Board protocol ordering and added an interactive board organizer in the Admin Panel (`src/utils/boardOrder.ts`, `BoardPage.tsx`, `AdminBoard.tsx`, `supabase/migrations/20261124120000_add_board_members_display_order.sql`):

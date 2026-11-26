@@ -42,11 +42,13 @@ const ActivitiesHighlight: React.FC = () => {
   };
 
   const formatDate = (dateString: string | null) => {
-    if (!dateString) return { day: '', month: '' };
-    const date = new Date(dateString);
+    if (!dateString) return { day: '', month: '', year: '' };
+    const date = new Date(`${dateString}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return { day: '', month: '', year: '' };
     return {
       day: date.toLocaleDateString('en-US', { day: '2-digit' }),
-      month: date.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
+      month: date.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+      year: String(date.getFullYear())
     };
   };
 
@@ -147,12 +149,17 @@ const ActivitiesHighlight: React.FC = () => {
                     
                     {/* Date Box */}
                     <div className="flex-shrink-0 w-24 h-24 flex flex-col justify-center items-center rounded-2xl bg-primary-50 text-primary-600 border-2 border-primary-100 group-hover:bg-primary-600 group-hover:text-white group-hover:border-transparent transition-all duration-300">
-                      <span className="font-sans font-bold tracking-widest text-xs uppercase mb-1 drop-shadow-sm">
+                      <span className="font-sans font-bold tracking-widest text-[11px] uppercase leading-none mb-1 drop-shadow-sm">
                         {date.month}
                       </span>
-                      <span className="font-heading text-4xl font-bold leading-none drop-shadow-sm">
+                      <span className="font-heading text-3xl font-bold leading-none drop-shadow-sm">
                         {date.day}
                       </span>
+                      {date.year && (
+                        <span className="font-sans font-semibold tracking-wider text-[10px] opacity-75 mt-1 leading-none">
+                          {date.year}
+                        </span>
+                      )}
                     </div>
                     
                     {/* Content */}
