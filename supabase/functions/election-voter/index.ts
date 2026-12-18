@@ -1511,8 +1511,25 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------------
-    // LOGIN WITH 6-DIGIT PIN
+    // LOGIN WITH 6-DIGIT PIN (Locked until voting opens)
     // ------------------------------------------------------------------------
+    if (
+      election &&
+      (election.status === "draft" ||
+        election.status === "registration_open" ||
+        election.status === "roll_frozen")
+    ) {
+      return jsonResponse(
+        409,
+        {
+          ok: false,
+          code: "VOTING_NOT_OPEN",
+          error: "Voting PIN sign-in is locked until voting opens.",
+        },
+        cors.headers,
+      );
+    }
+
     const pin = typeof body.pin === "string" ? body.pin.trim() : "";
     if (!phoneE164 || !election || !PIN_REGEX.test(pin)) {
       return await failGenericWithDummyWork(pin);
@@ -1935,14 +1952,20 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    if (
-      election.status === "draft" ||
-      election.status === "voting_closed" ||
-      election.status === "certified"
-    ) {
+    if (election.status !== "voting_open") {
+      const isBeforeVoting =
+        election.status === "draft" ||
+        election.status === "registration_open" ||
+        election.status === "roll_frozen";
       return jsonResponse(
         409,
-        { ok: false, error: "Voting PIN setup is not open in the current election phase." },
+        {
+          ok: false,
+          code: isBeforeVoting ? "VOTING_NOT_OPEN" : "VOTING_CLOSED",
+          error: isBeforeVoting
+            ? "Voting PIN setup is locked until voting opens."
+            : "Voting PIN setup is not open in the current election phase.",
+        },
         cors.headers,
       );
     }

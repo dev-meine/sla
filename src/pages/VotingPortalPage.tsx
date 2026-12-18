@@ -837,7 +837,7 @@ const VotingPortalPage: React.FC = () => {
                       </div>
 
                       <p className="text-xs text-slate-500">
-                        Once approved by 2 Electoral Officers, sign in with your access code to create your Voting PIN.
+                        Once approved by 2 Electoral Officers, you will be accredited. You will set your Voting PIN once voting opens.
                       </p>
 
                       <button
@@ -870,20 +870,94 @@ const VotingPortalPage: React.FC = () => {
                     />
                   )}
 
-                {/* B4: Identity Approved (2/2) -> NOW Create or Reset 6-Digit Voting PIN! */}
-                {voterStatus.delegate.kyc_status === 'approved' && (
-                  <DelegateAuthFlow
-                    election={voterStatus.election}
-                    slug={slug}
-                    initialSession={{
-                      mode: 'pin_setup',
-                      isReset: voterStatus.sessionScope === 'pin_reset',
-                      delegate: voterStatus.delegate,
-                    }}
-                    onAuthenticated={handleAuthenticated}
-                    onCancelSession={handleSignOut}
-                  />
-                )}
+                {/* B4a: Identity Approved (2/2) BEFORE Voting Opens — PIN setup stays locked */}
+                {voterStatus.delegate.kyc_status === 'approved' &&
+                  (voterStatus.election.status === 'draft' ||
+                    voterStatus.election.status === 'registration_open' ||
+                    voterStatus.election.status === 'roll_frozen') && (
+                    <div className="bg-white rounded-2xl border border-emerald-200 shadow-xs p-5 sm:p-7 space-y-5">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                          Verified (2/2)
+                        </span>
+                        <h2 className="text-lg font-heading font-bold text-slate-900">
+                          Verification Approved
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          {voterStatus.delegate.full_name} · {voterStatus.delegate.organization_name}
+                        </p>
+                      </div>
+
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        You are accredited to vote. Keep your access code safe — once voting opens,
+                        return here to create your 6-digit Voting PIN and cast your ballot.
+                      </p>
+
+                      {voterStatus.election.voting_opens_at && (
+                        <p className="text-xs font-medium text-slate-700">
+                          Scheduled opening: {formatTimestamp(voterStatus.election.voting_opens_at)}
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => loadPortalState({ silent: true })}
+                        disabled={isRefreshing}
+                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{isRefreshing ? 'Checking...' : 'Check If Voting Is Open'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                {/* B4b: Identity Approved (2/2) & Voting Open -> Create or Reset 6-Digit Voting PIN */}
+                {voterStatus.delegate.kyc_status === 'approved' &&
+                  voterStatus.election.status === 'voting_open' && (
+                    <DelegateAuthFlow
+                      election={voterStatus.election}
+                      slug={slug}
+                      initialSession={{
+                        mode: 'pin_setup',
+                        isReset: voterStatus.sessionScope === 'pin_reset',
+                        delegate: voterStatus.delegate,
+                      }}
+                      onAuthenticated={handleAuthenticated}
+                      onCancelSession={handleSignOut}
+                    />
+                  )}
+
+                {/* B4c: Identity Approved (2/2) & Voting Already Closed / Certified */}
+                {voterStatus.delegate.kyc_status === 'approved' &&
+                  (voterStatus.election.status === 'voting_closed' ||
+                    voterStatus.election.status === 'certified') && (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-4">
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                          {ELECTION_STATUS_LABELS[voterStatus.election.status]}
+                        </span>
+                        <h2 className="text-lg font-heading font-bold text-slate-900">
+                          {voterStatus.election.status === 'certified'
+                            ? 'Election Certified'
+                            : 'Voting Has Closed'}
+                        </h2>
+                      </div>
+                      {voterStatus.publishedResultsAvailable && (
+                        <Link
+                          to={resultsHref}
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+                        >
+                          <Award className="w-4 h-4" aria-hidden="true" />
+                          <span>View Official Results</span>
+                        </Link>
+                      )}
+                    </div>
+                  )}
 
                 {/* B5: Post-freeze unverified fallback */}
                 {!isPreFreeze && voterStatus.delegate.kyc_status !== 'approved' && (

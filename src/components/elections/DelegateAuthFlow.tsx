@@ -190,10 +190,18 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   onAuthenticated,
   onCancelSession,
 }) => {
-  const defaultTab: AuthTab =
-    election.status === 'registration_open' ? 'activation' : 'pin';
+  const isVotingOpen = election.status === 'voting_open';
+  const isPostVoting = election.status === 'voting_closed' || election.status === 'certified';
+  const isPinUnlocked = isVotingOpen || isPostVoting;
+  const isAccessCodeAllowed = !isPostVoting;
+  const defaultTab: AuthTab = isPostVoting ? 'pin' : 'activation';
 
   const [activeTab, setActiveTab] = useState<AuthTab>(defaultTab);
+  const effectiveTab: AuthTab = !isPinUnlocked
+    ? 'activation'
+    : !isAccessCodeAllowed
+      ? 'pin'
+      : activeTab;
   const [phoneInput, setPhoneInput] = useState('');
   const [accessCodeInput, setAccessCodeInput] = useState('');
   const [loginPinInput, setLoginPinInput] = useState('');
@@ -341,7 +349,10 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
         return;
       }
 
-      if (response.delegate.kyc_status === 'approved') {
+      if (
+        response.delegate.kyc_status === 'approved' &&
+        response.election.status === 'voting_open'
+      ) {
         setActiveDelegate(response.delegate);
         setActiveElection(response.election);
         setIsResetMode(response.sessionScope === 'pin_reset');
@@ -695,7 +706,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
           />
 
           <p className="text-xs text-slate-500">
-            You will create your Voting PIN after your ID is approved.
+            You will create your Voting PIN once your ID is approved and voting opens.
           </p>
 
           {uploadStage && (
@@ -902,56 +913,58 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   }
 
   // ============================================================================
-  // STEP A: Minimal Sign-In Card (Access Code vs Voting PIN)
+  // STEP A: Minimal Sign-In Card (Access Code before voting; both when voting open)
   // ============================================================================
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-5">
-      {/* Compact Segmented Control */}
-      <div
-        role="tablist"
-        aria-label="Sign-in method"
-        className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 gap-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'activation'}
-          onClick={() => {
-            setActiveTab('activation');
-            setErrorMsg(null);
-            setIsPermanentlyLocked(false);
-          }}
-          className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
-            activeTab === 'activation'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
+      {/* Compact Segmented Control — only shown when both Access Code & Voting PIN are unlocked */}
+      {isPinUnlocked && isAccessCodeAllowed && (
+        <div
+          role="tablist"
+          aria-label="Sign-in method"
+          className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 gap-1"
         >
-          <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Access Code</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'pin'}
-          onClick={() => {
-            setActiveTab('pin');
-            setErrorMsg(null);
-            setIsPermanentlyLocked(false);
-          }}
-          className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
-            activeTab === 'pin'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Voting PIN</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'activation'}
+            onClick={() => {
+              setActiveTab('activation');
+              setErrorMsg(null);
+              setIsPermanentlyLocked(false);
+            }}
+            className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              effectiveTab === 'activation'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Access Code</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'pin'}
+            onClick={() => {
+              setActiveTab('pin');
+              setErrorMsg(null);
+              setIsPermanentlyLocked(false);
+            }}
+            className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              effectiveTab === 'pin'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Voting PIN</span>
+          </button>
+        </div>
+      )}
 
       <form
-        onSubmit={activeTab === 'activation' ? handleAccessCodeSubmit : handlePinLoginSubmit}
+        onSubmit={effectiveTab === 'activation' ? handleAccessCodeSubmit : handlePinLoginSubmit}
         className="space-y-4"
         noValidate
       >
@@ -987,7 +1000,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
           )}
         </div>
 
-        {activeTab === 'activation' ? (
+        {effectiveTab === 'activation' ? (
           <div>
             <label
               htmlFor="delegate-access-code"
@@ -1037,9 +1050,11 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
                 {showLoginPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              Setting your PIN after approval or forgot it? Use the Access Code tab.
-            </p>
+            {isAccessCodeAllowed && (
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                First time voting or forgot your PIN? Use the Access Code tab.
+              </p>
+            )}
           </div>
         )}
 
