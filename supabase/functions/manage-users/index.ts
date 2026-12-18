@@ -11,6 +11,7 @@ const ALL_MODULES = [
   "board",
   "travel",
   "reports",
+  "elections",
 ] as const;
 
 type AdminModuleKey = (typeof ALL_MODULES)[number];
@@ -20,10 +21,16 @@ const VALID_ROLES = [
   "media_manager",
   "technical_coordinator",
   "safesport_officer",
+  "electoral_officer",
   "custom",
 ] as const;
 
 type AdminRole = (typeof VALID_ROLES)[number];
+
+const PROFILE_SELECT =
+  "id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, can_manage_election_codes, password_reset_at, created_by, created_at, updated_at";
+
+const LOCKED_ELECTION_STATUSES = ["roll_frozen", "voting_open", "voting_closed"] as const;
 
 const MAX_BODY_BYTES = 16_384;
 const RATE_LIMIT_MAX_WRITES = 30;
@@ -139,6 +146,9 @@ function sanitizePermissions(role: AdminRole, rawPermissions: unknown): AdminMod
   if (role === "super_admin") {
     return [...ALL_MODULES];
   }
+  if (role === "electoral_officer") {
+    return ["elections"];
+  }
   if (!Array.isArray(rawPermissions)) {
     return null;
   }
@@ -237,7 +247,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: callerProfile, error: callerProfileError } = await supabaseAdmin
     .from("profiles")
-    .select("id, email, full_name, role, permissions, is_active, must_change_password")
+    .select("id, email, full_name, role, permissions, is_active, must_change_password, can_manage_election_codes")
     .eq("id", callerUser.id)
     .maybeSingle();
 
@@ -250,6 +260,24 @@ Deno.serve(async (req: Request) => {
   }
 
   const { ipAddress, userAgent } = getRequestMetadata(req);
+
+  const getLockedElections = async (): Promise<
+    { ok: true; elections: Array<{ id: string; title: string; status: string }> } | { ok: false }
+  > => {
+    const { data, error } = await supabaseAdmin
+      .from("elections")
+      .select("id, title, status")
+      .in("status", [...LOCKED_ELECTION_STATUSES]);
+
+    if (error) {
+      console.error("Failed to check locked election state:", error.message);
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      elections: (data ?? []) as Array<{ id: string; title: string; status: string }>,
+    };
+  };
 
   const checkWriteRateLimit = async (): Promise<boolean> => {
     const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_MS).toISOString();
@@ -365,7 +393,7 @@ Deno.serve(async (req: Request) => {
   if (action === "list") {
     const { data: profiles, error: profilesError } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, password_reset_at, created_by, created_at, updated_at")
+      .select(PROFILE_SELECT)
       .order("created_at", { ascending: true });
 
     if (profilesError) {
@@ -452,6 +480,25 @@ Deno.serve(async (req: Request) => {
     }
 
     const role = rawRole as AdminRole;
+
+    if (role === "electoral_officer") {
+      const lockCheck = await getLockedElections();
+      if (!lockCheck.ok) {
+        return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
+      }
+      if (lockCheck.elections.length > 0) {
+        return jsonResponse(
+          403,
+          {
+            ok: false,
+            error:
+              "Electoral Officer accounts cannot be created while an election has a frozen voter roll, active voting, or pending certification.",
+          },
+          cors.headers,
+        );
+      }
+    }
+
     const permissions = sanitizePermissions(role, body.permissions);
     if (!permissions) {
       return jsonResponse(
@@ -501,7 +548,7 @@ Deno.serve(async (req: Request) => {
         must_change_password: requirePasswordChange,
         created_by: callerUser.id,
       })
-      .select("id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, password_reset_at, created_by, created_at, updated_at")
+      .select(PROFILE_SELECT)
       .single();
 
     if (profileInsertError) {
@@ -575,12 +622,41 @@ Deno.serve(async (req: Request) => {
 
     const { data: existingTarget, error: targetErr } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, role, permissions")
+      .select("id, email, role, permissions, can_manage_election_codes")
       .eq("id", userId)
       .maybeSingle();
 
     if (targetErr || !existingTarget) {
       return jsonResponse(404, { ok: false, error: "Target staff user not found." }, cors.headers);
+    }
+
+    if (existingTarget.can_manage_election_codes && !callerProfile.can_manage_election_codes) {
+      return jsonResponse(
+        403,
+        {
+          ok: false,
+          error: "Forbidden: Only a designated Sole Code Issuer may modify this protected Super Admin account.",
+        },
+        cors.headers,
+      );
+    }
+
+    if (existingTarget.role === "electoral_officer" || role === "electoral_officer") {
+      const lockCheck = await getLockedElections();
+      if (!lockCheck.ok) {
+        return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
+      }
+      if (lockCheck.elections.length > 0) {
+        return jsonResponse(
+          403,
+          {
+            ok: false,
+            error:
+              "Electoral Officer accounts and role assignments are locked while an election is frozen, open for voting, or awaiting certification.",
+          },
+          cors.headers,
+        );
+      }
     }
 
     const { data: updatedProfile, error: updateError } = await supabaseAdmin
@@ -591,7 +667,7 @@ Deno.serve(async (req: Request) => {
         permissions,
       })
       .eq("id", userId)
-      .select("id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, password_reset_at, created_by, created_at, updated_at")
+      .select(PROFILE_SELECT)
       .single();
 
     if (updateError) {
@@ -644,7 +720,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: existingTarget, error: targetErr } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, is_active")
+      .select("id, email, role, is_active, can_manage_election_codes")
       .eq("id", userId)
       .maybeSingle();
 
@@ -652,11 +728,40 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(404, { ok: false, error: "Target staff user not found." }, cors.headers);
     }
 
+    if (existingTarget.can_manage_election_codes && !callerProfile.can_manage_election_codes) {
+      return jsonResponse(
+        403,
+        {
+          ok: false,
+          error: "Forbidden: Only a designated Sole Code Issuer may suspend or reactivate this protected Super Admin account.",
+        },
+        cors.headers,
+      );
+    }
+
+    if (existingTarget.role === "electoral_officer") {
+      const lockCheck = await getLockedElections();
+      if (!lockCheck.ok) {
+        return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
+      }
+      if (lockCheck.elections.length > 0) {
+        return jsonResponse(
+          403,
+          {
+            ok: false,
+            error:
+              "Electoral Officer account status cannot be changed while an election is frozen, open for voting, or awaiting certification.",
+          },
+          cors.headers,
+        );
+      }
+    }
+
     const { data: updatedProfile, error: updateError } = await supabaseAdmin
       .from("profiles")
       .update({ is_active: isActive })
       .eq("id", userId)
-      .select("id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, password_reset_at, created_by, created_at, updated_at")
+      .select(PROFILE_SELECT)
       .single();
 
     if (updateError) {
@@ -701,12 +806,45 @@ Deno.serve(async (req: Request) => {
 
     const { data: existingTarget, error: targetErr } = await supabaseAdmin
       .from("profiles")
-      .select("id, email")
+      .select("id, email, role, can_manage_election_codes")
       .eq("id", userId)
       .maybeSingle();
 
     if (targetErr || !existingTarget) {
       return jsonResponse(404, { ok: false, error: "Target staff user not found." }, cors.headers);
+    }
+
+    if (existingTarget.can_manage_election_codes && !callerProfile.can_manage_election_codes) {
+      return jsonResponse(
+        403,
+        {
+          ok: false,
+          error: "Forbidden: Only a designated Sole Code Issuer may reset the password for this protected Super Admin account.",
+        },
+        cors.headers,
+      );
+    }
+
+    let emergencyLockedElections: Array<{ id: string; title: string; status: string }> = [];
+    if (existingTarget.role === "electoral_officer") {
+      const lockCheck = await getLockedElections();
+      if (!lockCheck.ok) {
+        return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
+      }
+      if (lockCheck.elections.length > 0) {
+        if (!callerProfile.can_manage_election_codes) {
+          return jsonResponse(
+            403,
+            {
+              ok: false,
+              error:
+                "Forbidden: Non-owner administrators cannot reset Electoral Officer passwords while an election is frozen, open, or awaiting certification.",
+            },
+            cors.headers,
+          );
+        }
+        emergencyLockedElections = lockCheck.elections;
+      }
     }
 
     const pwError = validateStrongPassword(body.newPassword, existingTarget.email);
@@ -754,16 +892,53 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const isEmergencyOfficerReset = emergencyLockedElections.length > 0;
+
     await supabaseAdmin.from("admin_audit_logs").insert({
       actor_id: callerUser.id,
       actor_email: callerProfile.email,
-      action: "password_reset",
+      action: isEmergencyOfficerReset ? "emergency_electoral_officer_password_reset" : "password_reset",
       target_user_id: userId,
       target_email: existingTarget.email,
-      details: { must_change_password: mustChange },
+      details: isEmergencyOfficerReset
+        ? {
+            severity: "high",
+            emergency_override: true,
+            target_role: existingTarget.role,
+            must_change_password: mustChange,
+            locked_election_ids: emergencyLockedElections.map((e) => e.id),
+          }
+        : { must_change_password: mustChange },
       ip_address: ipAddress,
       user_agent: userAgent,
     });
+
+    if (isEmergencyOfficerReset) {
+      const electionAuditRows = emergencyLockedElections.map((lockedElection) => ({
+        election_id: lockedElection.id,
+        actor_id: callerUser.id,
+        actor_email: callerProfile.email,
+        actor_role: callerProfile.role,
+        action: "emergency_officer_password_reset",
+        target_id: userId,
+        details: {
+          severity: "high",
+          emergency_override: true,
+          target_email: existingTarget.email,
+          target_role: existingTarget.role,
+          must_change_password: mustChange,
+          election_status: lockedElection.status,
+        },
+        ip_address: ipAddress,
+        user_agent: userAgent,
+      }));
+      const { error: electionAuditError } = await supabaseAdmin
+        .from("election_audit_logs")
+        .insert(electionAuditRows);
+      if (electionAuditError) {
+        console.error("Failed to record emergency officer reset in election_audit_logs:", electionAuditError.message);
+      }
+    }
 
     return jsonResponse(200, { ok: true, data: { reset: true, mustChangePassword: mustChange } }, cors.headers);
   }
@@ -780,12 +955,77 @@ Deno.serve(async (req: Request) => {
 
     const { data: existingTarget, error: targetErr } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, role")
+      .select("id, email, role, can_manage_election_codes")
       .eq("id", userId)
       .maybeSingle();
 
     if (targetErr || !existingTarget) {
       return jsonResponse(404, { ok: false, error: "Target staff user not found." }, cors.headers);
+    }
+
+    if (existingTarget.can_manage_election_codes && !callerProfile.can_manage_election_codes) {
+      return jsonResponse(
+        403,
+        {
+          ok: false,
+          error: "Forbidden: Only a designated Sole Code Issuer may delete this protected Super Admin account.",
+        },
+        cors.headers,
+      );
+    }
+
+    if (existingTarget.role === "electoral_officer") {
+      const lockCheck = await getLockedElections();
+      if (!lockCheck.ok) {
+        return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
+      }
+      if (lockCheck.elections.length > 0) {
+        return jsonResponse(
+          403,
+          {
+            ok: false,
+            error:
+              "Electoral Officer accounts cannot be deleted while an election is frozen, open for voting, or awaiting certification.",
+          },
+          cors.headers,
+        );
+      }
+    }
+
+    // Check immutable election governance references (FKs on auth.users with ON DELETE RESTRICT)
+    // BEFORE removing the profile row so we never leave an orphaned auth user.
+    const [kycRefRes, actionRefRes, summaryRefRes] = await Promise.all([
+      supabaseAdmin
+        .from("election_kyc_approvals")
+        .select("id", { count: "exact", head: true })
+        .eq("officer_id", userId),
+      supabaseAdmin
+        .from("election_committee_actions")
+        .select("id", { count: "exact", head: true })
+        .or(`proposed_by.eq.${userId},confirmed_by.eq.${userId},cancelled_by.eq.${userId}`),
+      supabaseAdmin
+        .from("election_round_summaries")
+        .select("id", { count: "exact", head: true })
+        .or(
+          `certified_by_1.eq.${userId},certified_by_2.eq.${userId},published_by_1.eq.${userId},published_by_2.eq.${userId}`,
+        ),
+    ]);
+
+    if (kycRefRes.error || actionRefRes.error || summaryRefRes.error) {
+      console.error("Failed checking election governance references before delete.");
+      return jsonResponse(500, { ok: false, error: "Unable to verify election audit references." }, cors.headers);
+    }
+
+    if ((kycRefRes.count ?? 0) > 0 || (actionRefRes.count ?? 0) > 0 || (summaryRefRes.count ?? 0) > 0) {
+      return jsonResponse(
+        409,
+        {
+          ok: false,
+          error:
+            "This staff member has official election KYC or committee governance records and cannot be permanently deleted. Suspend the account after the election instead.",
+        },
+        cors.headers,
+      );
     }
 
     // Delete profile first so trg_prevent_last_super_admin_removal runs atomically before GoTrue deletion
@@ -802,12 +1042,35 @@ Deno.serve(async (req: Request) => {
           cors.headers,
         );
       }
+      if (profileDeleteError.code === "23503") {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error:
+              "This staff member has official election governance records and cannot be permanently deleted. Suspend the account instead.",
+          },
+          cors.headers,
+        );
+      }
       console.error("Profile delete error:", profileDeleteError.message);
       return jsonResponse(500, { ok: false, error: "Failed to delete staff profile." }, cors.headers);
     }
 
     const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
     if (authDeleteError) {
+      if (authDeleteError.message?.toLowerCase().includes("foreign key") || authDeleteError.code === "23503") {
+        console.error("GoTrue deleteUser blocked by FK:", authDeleteError.message);
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error:
+              "This user has immutable election governance records and cannot be deleted.",
+          },
+          cors.headers,
+        );
+      }
       console.error("GoTrue deleteUser error:", authDeleteError.message);
       return jsonResponse(
         500,
