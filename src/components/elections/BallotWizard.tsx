@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
-  Award,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
   Edit3,
-  Eye,
   Loader2,
   Lock,
   MinusCircle,
@@ -178,7 +175,6 @@ const CandidateAvatar: React.FC<CandidateAvatarProps> = ({
 
 const BallotWizard: React.FC<BallotWizardProps> = ({
   election,
-  slug,
   roundNumber,
   races,
   delegateName,
@@ -229,10 +225,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
     [orderedRaces, selections]
   );
   const allPositionsAnswered = totalPositions > 0 && answeredCount === totalPositions;
-
-  const resolvedSlug = slug || election.slug;
-  const observerHref = resolvedSlug ? `/vote/observer/${resolvedSlug}` : '/vote/observer';
-  const resultsHref = resolvedSlug ? `/vote/results/${resolvedSlug}` : '/vote/results';
 
   const setUnopposedChoice = (
     race: BallotRaceItem,
@@ -512,34 +504,17 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
             </div>
           )}
 
-          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 no-print">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                to={observerHref}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors"
-              >
-                <Eye className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                <span>Live Observer Monitor</span>
-              </Link>
-              <Link
-                to={resultsHref}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors"
-              >
-                <Award className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                <span>Official Results Page</span>
-              </Link>
-            </div>
-
-            {onFinishReceipt && (
+          {onFinishReceipt && (
+            <div className="pt-2 border-t border-slate-100 flex justify-end no-print">
               <button
                 type="button"
                 onClick={onFinishReceipt}
                 className="min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
               >
-                Return to Portal Status
+                Done
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     );

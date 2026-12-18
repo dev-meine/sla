@@ -352,6 +352,8 @@ export type ElectionVoterAction =
   | 'observer_snapshot'
   | 'verify_access_code'
   | 'request_kyc_upload_urls'
+  | 'submit_kyc'
+  | 'set_voting_pin'
   | 'complete_activation'
   | 'complete_pin_reset'
   | 'login_pin'
@@ -455,6 +457,26 @@ export interface KycUploadUrlsResponse {
   submissionVersion: number;
   idUpload: SignedUploadTarget;
   selfieUpload: SignedUploadTarget;
+}
+
+export interface SubmitKycPayload {
+  idDocumentPath: string;
+  selfiePath: string;
+}
+
+export interface SubmitKycResponse {
+  delegate: VoterDelegateProfile;
+  sessionScope: 'onboarding';
+}
+
+export interface SetVotingPinPayload {
+  pin: string;
+}
+
+export interface SetVotingPinResponse {
+  delegate: VoterDelegateProfile;
+  sessionScope: 'voter';
+  expiresAt: string;
 }
 
 export interface CompleteActivationPayload {

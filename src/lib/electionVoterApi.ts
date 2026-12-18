@@ -1,8 +1,6 @@
 import type {
   CastBallotPayload,
   CastBallotResponse,
-  CompleteActivationPayload,
-  CompleteActivationResponse,
   CompletePinResetPayload,
   CompletePinResetResponse,
   ElectionEdgeEnvelope,
@@ -16,6 +14,10 @@ import type {
   RequestKycUploadUrlsPayload,
   ResubmitKycPayload,
   ResubmitKycResponse,
+  SetVotingPinPayload,
+  SetVotingPinResponse,
+  SubmitKycPayload,
+  SubmitKycResponse,
   VerifyAccessCodePayload,
   VerifyAccessCodeResponse,
   VoterBallotResponse,
@@ -164,17 +166,23 @@ export async function uploadKycFileToSignedUrl(
   file: File | Blob,
   contentType: string
 ): Promise<void> {
+  const formData = new FormData();
+  formData.append('cacheControl', '0');
+  const typedBody =
+    file instanceof File && file.type === contentType
+      ? file
+      : new Blob([file], { type: contentType });
+  formData.append('', typedBody);
+
   let response: Response;
   try {
     response = await fetch(signedUrl, {
       method: 'PUT',
       headers: {
-        'Content-Type': contentType,
         'x-upsert': 'true',
-        'Cache-Control': 'no-store',
       },
       cache: 'no-store',
-      body: file,
+      body: formData,
     });
   } catch {
     throw new ElectionApiError(
@@ -236,11 +244,21 @@ export async function requestKycUploadUrls(
   );
 }
 
-export async function completeDelegateActivation(
-  payload: CompleteActivationPayload
-): Promise<CompleteActivationResponse> {
-  return invokeElectionVoter<CompleteActivationResponse>(
-    'complete_activation',
+export async function submitDelegateKyc(
+  payload: SubmitKycPayload
+): Promise<SubmitKycResponse> {
+  return invokeElectionVoter<SubmitKycResponse>(
+    'submit_kyc',
+    { ...payload },
+    { requireVoterToken: true }
+  );
+}
+
+export async function setDelegateVotingPin(
+  payload: SetVotingPinPayload
+): Promise<SetVotingPinResponse> {
+  return invokeElectionVoter<SetVotingPinResponse>(
+    'set_voting_pin',
     { ...payload },
     { requireVoterToken: true }
   );

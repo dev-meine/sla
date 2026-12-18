@@ -11,6 +11,9 @@ import {
   Image as ImageIcon,
   FileText,
   ArrowUpRight,
+  ExternalLink,
+  Eye,
+  KeyRound,
   Plus,
   Plane,
   ShieldAlert,
@@ -49,7 +52,7 @@ interface RecentPostRow {
 }
 
 const AdminDashboard: React.FC = () => {
-  const { hasModule, isSuperAdmin, isElectoralOfficer } = useAdminAuth();
+  const { hasModule, isSuperAdmin, isElectoralOfficer, canManageElectionCodes } = useAdminAuth();
 
   const [stats, setStats] = useState<DashboardStats>({
     athletes: 0,
@@ -402,37 +405,81 @@ const AdminDashboard: React.FC = () => {
           )}
         </div>
 
-        {/* Prominent Electoral Officer Console Card */}
-        {isElectoralOfficer && (
+        {/* Prominent Elections & Voting Access Card (Electoral Officers & Super Admins) */}
+        {canElections && (isElectoralOfficer || isSuperAdmin) && (
           <div className="admin-card p-6 border-primary-200 bg-gradient-to-br from-primary-50/80 via-white to-white">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-primary-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-                  <ShieldCheck size={24} />
+                  {isElectoralOfficer ? <ShieldCheck size={24} /> : <Vote size={24} />}
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-1">
                     <h2 className="text-lg font-bold text-slate-900 font-heading">
-                      Electoral Committee Governance Console
+                      {isElectoralOfficer
+                        ? 'Electoral Committee Governance Console'
+                        : 'Elections & Remote Voting Platform'}
                     </h2>
-                    <AdminBadge variant="info" size="sm">
-                      2-of-3 Dual Control
-                    </AdminBadge>
+                    {isElectoralOfficer ? (
+                      <AdminBadge variant="info" size="sm">
+                        2-of-3 Dual Control
+                      </AdminBadge>
+                    ) : (
+                      <>
+                        <AdminBadge variant="info" size="sm">
+                          Super Admin
+                        </AdminBadge>
+                        {canManageElectionCodes && (
+                          <AdminBadge variant="warning" size="sm">
+                            <span className="inline-flex items-center gap-1">
+                              <KeyRound size={11} />
+                              Sole Code Issuer
+                            </span>
+                          </AdminBadge>
+                        )}
+                      </>
+                    )}
                   </div>
                   <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
-                    You are signed in as an independent Electoral Officer. Open the Electoral Committee Console to inspect delegate KYC documents, approve or reject accreditation, propose and confirm 2-of-3 lifecycle actions, monitor sealed turnout, and certify official election results.
+                    {isElectoralOfficer
+                      ? 'You are signed in as an independent Electoral Officer. Open the Electoral Committee Console to inspect delegate KYC documents, approve or reject accreditation, propose and confirm 2-of-3 lifecycle actions, monitor sealed turnout, and certify official election results.'
+                      : 'Manage positions, nominees, and the accredited delegate roster, generate or reset delegate access codes, monitor live turnout, and jump directly into the delegate voting portal.'}
                   </p>
                 </div>
               </div>
 
-              <Link
-                to="/admin/elections"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex-shrink-0"
-              >
-                <Vote size={16} />
-                <span>Open Electoral Committee Console</span>
-                <ArrowUpRight size={15} />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
+                <Link
+                  to="/admin/elections"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
+                >
+                  <Vote size={15} />
+                  <span>
+                    {isElectoralOfficer
+                      ? 'Open Electoral Committee Console'
+                      : 'Open Elections Console'}
+                  </span>
+                  <ArrowUpRight size={14} />
+                </Link>
+                <a
+                  href="/vote"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold bg-white text-slate-700 border border-slate-200 rounded-xl hover:bg-primary-50 hover:border-primary-200 hover:text-primary-700 transition-colors shadow-xs"
+                >
+                  <ExternalLink size={14} />
+                  <span>Voting Portal</span>
+                </a>
+                <a
+                  href="/vote/observer"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold bg-white text-slate-700 border border-slate-200 rounded-xl hover:bg-primary-50 hover:border-primary-200 hover:text-primary-700 transition-colors shadow-xs"
+                >
+                  <Eye size={14} />
+                  <span>Observer</span>
+                </a>
+              </div>
             </div>
           </div>
         )}

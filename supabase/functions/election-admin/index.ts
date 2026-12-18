@@ -2373,7 +2373,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const purpose: "initial_onboarding" | "pin_reset" =
-      typedDelegate.kyc_status === "not_started" ? "initial_onboarding" : "pin_reset";
+      typedDelegate.kyc_status === "approved" ? "pin_reset" : "initial_onboarding";
 
     const { displayCode, normalizedCode } = generateAccessCode();
     const codeHash = await hashSecretPbkdf2(normalizedCode);

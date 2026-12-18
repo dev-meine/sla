@@ -14,32 +14,30 @@ import {
   ShieldCheck,
   Smartphone,
   Upload,
-  UserCheck,
 } from 'lucide-react';
 import {
   ElectionApiError,
-  completeDelegateActivation,
-  completeDelegatePinReset,
   loginDelegateWithPin,
   requestKycUploadUrls,
+  setDelegateVotingPin,
+  submitDelegateKyc,
   uploadKycFileToSignedUrl,
   verifyDelegateAccessCode,
 } from '../../lib/electionVoterApi';
 import { formatPhoneDisplay, normalizePhoneE164 } from '../../lib/phone';
 import { optimizeImageFile } from '../../utils/imageOptimizer';
-import {
-  KYC_STATUS_LABELS,
-  ORGANIZATION_CATEGORY_LABELS,
-  type KycAllowedMimeType,
-  type PublicElectionInfo,
-  type VoterDelegateProfile,
+import type {
+  KycAllowedMimeType,
+  PublicElectionInfo,
+  VoterDelegateProfile,
 } from '../../types/elections';
 
 export interface DelegateAuthFlowProps {
   election: PublicElectionInfo;
   slug?: string;
   initialSession?: {
-    scope: 'onboarding' | 'pin_reset';
+    mode: 'kyc_upload' | 'pin_setup';
+    isReset?: boolean;
     delegate: VoterDelegateProfile;
   } | null;
   onAuthenticated: (result: {
@@ -65,7 +63,7 @@ const ALLOWED_KYC_MIMES: readonly KycAllowedMimeType[] = [
   'image/png',
   'image/webp',
 ];
-const MAX_KYC_BYTES = 3 * 1024 * 1024; // 3 MB server bucket limit
+const MAX_KYC_BYTES = 3 * 1024 * 1024;
 const CROCKFORD_ACCESS_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
 
 const BLOCKED_WEAK_PINS = new Set([
@@ -101,19 +99,16 @@ const BLOCKED_WEAK_PINS = new Set([
 ]);
 
 function validateVotingPin(pin: string): { valid: boolean; reason: string | null } {
-  if (!pin) {
-    return { valid: false, reason: null };
-  }
+  if (!pin) return { valid: false, reason: null };
   if (!/^\d{6}$/.test(pin)) {
-    return { valid: false, reason: 'PIN must be exactly 6 numeric digits.' };
+    return { valid: false, reason: 'PIN must be exactly 6 digits.' };
   }
   if (BLOCKED_WEAK_PINS.has(pin)) {
     return {
       valid: false,
-      reason: 'Choose a less predictable PIN (avoid sequences like 123456 or repeated digits).',
+      reason: 'Choose a stronger PIN (avoid sequences like 123456 or repeated digits).',
     };
   }
-  // Reject all-identical digits or repeating 2-digit / 3-digit patterns
   if (/^(\d)\1{5}$/.test(pin) || /^(\d{2})\1{2}$/.test(pin) || /^(\d{3})\1$/.test(pin)) {
     return {
       valid: false,
@@ -172,15 +167,11 @@ async function prepareKycImage(file: File): Promise<SelectedKycPhoto> {
 
   const mimeType = optimized.type as KycAllowedMimeType;
   if (!ALLOWED_KYC_MIMES.includes(mimeType)) {
-    throw new Error(
-      'Unsupported image format. Please capture a photo or choose a JPEG, PNG, or WebP image.'
-    );
+    throw new Error('Please upload a JPEG, PNG, or WebP image.');
   }
 
   if (optimized.size > MAX_KYC_BYTES) {
-    throw new Error(
-      `Photo is still too large (${formatBytes(optimized.size)}). Maximum allowed size is 3 MB.`
-    );
+    throw new Error(`Photo is too large (${formatBytes(optimized.size)}). Maximum size is 3 MB.`);
   }
 
   return {
@@ -208,16 +199,16 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   const [loginPinInput, setLoginPinInput] = useState('');
   const [showLoginPin, setShowLoginPin] = useState(false);
 
-  // Active post-code session (onboarding or pin_reset)
-  const [activeStep, setActiveStep] = useState<'signin' | 'onboarding' | 'pin_reset'>(
-    initialSession ? initialSession.scope : 'signin'
+  const [activeStep, setActiveStep] = useState<'signin' | 'kyc_upload' | 'pin_setup'>(
+    initialSession ? initialSession.mode : 'signin'
   );
+  const [isResetMode, setIsResetMode] = useState<boolean>(Boolean(initialSession?.isReset));
   const [activeDelegate, setActiveDelegate] = useState<VoterDelegateProfile | null>(
     initialSession ? initialSession.delegate : null
   );
   const [activeElection, setActiveElection] = useState<PublicElectionInfo>(election);
 
-  // Onboarding KYC uploads
+  // KYC uploads (unverified delegates ONLY — no PIN fields here)
   const [idPhoto, setIdPhoto] = useState<SelectedKycPhoto | null>(null);
   const [selfiePhoto, setSelfiePhoto] = useState<SelectedKycPhoto | null>(null);
   const [isProcessingId, setIsProcessingId] = useState(false);
@@ -237,7 +228,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     selfieFileRef: null,
   });
 
-  // New PIN creation (shared between onboarding & pin_reset)
+  // 6-digit PIN setup (ONLY after 2/2 Electoral Committee approval!)
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [showNewPin, setShowNewPin] = useState(false);
@@ -263,12 +254,12 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
 
   useEffect(() => {
     if (initialSession) {
-      setActiveStep(initialSession.scope);
+      setActiveStep(initialSession.mode);
+      setIsResetMode(Boolean(initialSession.isReset));
       setActiveDelegate(initialSession.delegate);
     }
   }, [initialSession]);
 
-  // Live cooldown countdown on 429 lockout
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
     const timer = window.setInterval(() => {
@@ -277,7 +268,6 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     return () => window.clearInterval(timer);
   }, [cooldownSeconds]);
 
-  // Revoke object URLs on replacement/unmount
   useEffect(() => {
     return () => {
       if (idPhoto?.previewUrl) URL.revokeObjectURL(idPhoto.previewUrl);
@@ -325,17 +315,13 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     setIsPermanentlyLocked(false);
 
     if (!normalizedPhone) {
-      setErrorMsg(
-        'Enter a valid Sierra Leone phone number (e.g. 076 100 246) or international number with country code.'
-      );
+      setErrorMsg('Enter a valid phone number (e.g. 076 100 246).');
       return;
     }
 
     const compactCode = accessCodeInput.trim().toUpperCase().replace(/-/g, '');
     if (compactCode.length !== 8 || !CROCKFORD_ACCESS_CODE_REGEX.test(compactCode)) {
-      setErrorMsg(
-        'Enter a valid 8-character Access Code in XXXX-XXXX format (letters I/O and digits 0/1 are never used).'
-      );
+      setErrorMsg('Enter a valid 8-character Access Code (XXXX-XXXX).');
       return;
     }
     const cleanCode = `${compactCode.slice(0, 4)}-${compactCode.slice(4)}`;
@@ -347,14 +333,34 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
         phone: normalizedPhone,
         accessCode: cleanCode,
       });
-      setActiveDelegate(response.delegate);
-      setActiveElection(response.election);
-      setActiveStep(response.sessionScope);
-      setNewPin('');
-      setConfirmPin('');
-      setErrorMsg(null);
+
+      // Route based on delegate's live verification state
+      if (response.delegate.kyc_status === 'not_started') {
+        setActiveDelegate(response.delegate);
+        setActiveElection(response.election);
+        setActiveStep('kyc_upload');
+        setErrorMsg(null);
+        return;
+      }
+
+      if (response.delegate.kyc_status === 'approved') {
+        setActiveDelegate(response.delegate);
+        setActiveElection(response.election);
+        setIsResetMode(response.sessionScope === 'pin_reset');
+        setActiveStep('pin_setup');
+        setNewPin('');
+        setConfirmPin('');
+        setErrorMsg(null);
+        return;
+      }
+
+      // submitted, partially_approved, or rejected -> let VotingPortalPage render minimal status / resubmit view
+      onAuthenticated({
+        delegate: response.delegate,
+        election: response.election,
+      });
     } catch (err) {
-      handleApiError(err, 'Unable to verify access code. Please check your details and try again.');
+      handleApiError(err, 'Invalid phone number or access code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -367,9 +373,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     setIsPermanentlyLocked(false);
 
     if (!normalizedPhone) {
-      setErrorMsg(
-        'Enter your registered phone number (e.g. 076 100 246 or +232 76 100 246).'
-      );
+      setErrorMsg('Enter your registered phone number.');
       return;
     }
 
@@ -391,7 +395,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
         hasVotedCurrentRound: response.hasVotedCurrentRound,
       });
     } catch (err) {
-      handleApiError(err, 'Sign-in failed. Please verify your phone number and 6-digit PIN.');
+      handleApiError(err, 'Invalid phone number or Voting PIN.');
     } finally {
       setIsSubmitting(false);
     }
@@ -408,11 +412,8 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     setErrorMsg(null);
     setCanRetryUpload(false);
 
-    if (kind === 'id') {
-      setIsProcessingId(true);
-    } else {
-      setIsProcessingSelfie(true);
-    }
+    if (kind === 'id') setIsProcessingId(true);
+    else setIsProcessingSelfie(true);
 
     try {
       const prepared = await prepareKycImage(selectedFile);
@@ -426,33 +427,22 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to process selected photo.');
     } finally {
-      if (kind === 'id') {
-        setIsProcessingId(false);
-      } else {
-        setIsProcessingSelfie(false);
-      }
+      if (kind === 'id') setIsProcessingId(false);
+      else setIsProcessingSelfie(false);
     }
   };
 
-  const handleCompleteOnboarding = async (e?: React.FormEvent) => {
+  const handleSubmitKycOnly = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setErrorMsg(null);
     setCanRetryUpload(false);
 
     if (!idPhoto) {
-      setErrorMsg('Please upload a clear photo of your Government-issued ID card.');
+      setErrorMsg('Upload a photo of your Government ID.');
       return;
     }
     if (!selfiePhoto) {
-      setErrorMsg('Please capture or upload a live selfie photo for identity verification.');
-      return;
-    }
-    if (!pinValidation.valid) {
-      setErrorMsg(pinValidation.reason || 'Create a valid 6-digit Voting PIN.');
-      return;
-    }
-    if (!pinsMatch) {
-      setErrorMsg('Your 6-digit PIN confirmation does not match.');
+      setErrorMsg('Take or upload a live selfie.');
       return;
     }
 
@@ -501,8 +491,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
       }
 
       setUploadStage('saving');
-      const result = await completeDelegateActivation({
-        pin: newPin,
+      const result = await submitDelegateKyc({
         idDocumentPath: idPath,
         selfiePath,
       });
@@ -516,7 +505,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
       setCanRetryUpload(true);
       handleApiError(
         err,
-        'Upload or activation failed due to a connection issue. Tap Retry to continue without losing your photos.'
+        'Upload failed due to a connection issue. Tap Retry to try again.'
       );
     } finally {
       setUploadStage(null);
@@ -524,124 +513,94 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     }
   };
 
-  const handleCompletePinReset = async (e: React.FormEvent) => {
+  const handleSaveVotingPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     if (!pinValidation.valid) {
-      setErrorMsg(pinValidation.reason || 'Create a valid 6-digit Voting PIN.');
+      setErrorMsg(pinValidation.reason || 'Choose a valid 6-digit Voting PIN.');
       return;
     }
     if (!pinsMatch) {
-      setErrorMsg('Your 6-digit PIN confirmation does not match.');
+      setErrorMsg('PINs do not match.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const result = await completeDelegatePinReset({ pin: newPin });
+      const result = await setDelegateVotingPin({ pin: newPin });
       onAuthenticated({
         delegate: result.delegate,
         election: activeElection,
       });
     } catch (err) {
-      handleApiError(err, 'Unable to update your Voting PIN. Please try again.');
+      handleApiError(err, 'Unable to save your Voting PIN. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   // ============================================================================
-  // STEP B: Onboarding KYC Upload + 6-Digit PIN Creation
+  // STEP B: Identity Verification Upload (ID + Selfie ONLY — NO PIN yet)
   // ============================================================================
-  if (activeStep === 'onboarding' && activeDelegate) {
-    const uploadStageText: Record<NonNullable<typeof uploadStage>, string> = {
-      requesting_urls: 'Preparing encrypted upload channels...',
-      uploading_id: 'Uploading compressed Government ID (1 of 2)...',
-      uploading_selfie: 'Uploading compressed Live Selfie (2 of 2)...',
-      saving: 'Securing your Voting PIN & submitting accreditation...',
+  if (activeStep === 'kyc_upload' && activeDelegate) {
+    const stageText: Record<NonNullable<typeof uploadStage>, string> = {
+      requesting_urls: 'Preparing upload...',
+      uploading_id: 'Uploading ID (1 of 2)...',
+      uploading_selfie: 'Uploading selfie (2 of 2)...',
+      saving: 'Submitting for review...',
     };
 
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="bg-primary-600 text-white px-5 sm:px-6 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-primary-100">
-                Delegate Onboarding · Step 1 of 1
-              </p>
-              <h2 className="text-lg sm:text-xl font-heading font-bold text-white mt-0.5">
-                Identity Verification &amp; Voting PIN Setup
-              </h2>
-            </div>
-            <UserCheck className="w-6 h-6 text-primary-100 shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-6">
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-lg font-heading font-bold text-slate-900">
+              Verify Your Identity
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              {activeDelegate.full_name} · {activeDelegate.organization_name}
+            </p>
           </div>
+          {onCancelSession && (
+            <button
+              type="button"
+              onClick={onCancelSession}
+              className="text-xs font-medium text-slate-400 hover:text-slate-700 shrink-0"
+            >
+              Sign out
+            </button>
+          )}
         </div>
 
-        <form onSubmit={handleCompleteOnboarding} className="p-5 sm:p-6 space-y-6" noValidate>
-          {/* Verified Delegate Identity Banner */}
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Verified Accredited Delegate
-              </p>
-              <p className="text-base font-bold text-slate-900 mt-0.5">{activeDelegate.full_name}</p>
-              <p className="text-sm text-slate-700 font-medium">{activeDelegate.organization_name}</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {ORGANIZATION_CATEGORY_LABELS[activeDelegate.organization_category]} ·{' '}
-                {formatPhoneDisplay(activeDelegate.phone_e164)}
-              </p>
-            </div>
-            {onCancelSession && (
-              <button
-                type="button"
-                onClick={onCancelSession}
-                className="self-start sm:self-center text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-2"
-              >
-                Not you? Sign out
-              </button>
-            )}
-          </div>
-
-          {/* WhatsApp / Facebook / Instagram In-App Browser Guidance */}
+        <form onSubmit={handleSubmitKycOnly} className="space-y-5" noValidate>
           {inAppBrowser && (
             <div
               role="note"
-              className="rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-amber-950"
+              className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2.5 text-xs text-amber-950"
             >
-              <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="text-xs sm:text-sm leading-relaxed">
-                <p className="font-semibold">
-                  Opened inside {inAppBrowser} browser
-                </p>
-                <p className="mt-0.5 text-amber-900">
-                  For live camera verification, tap <span className="font-bold">⋮</span> →{' '}
-                  <span className="font-semibold">Open in Chrome or Safari</span>. You can also use
-                  the <span className="font-semibold">Choose from Gallery</span> option below.
-                </p>
-              </div>
+              <Smartphone className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <p>
+                Opened in {inAppBrowser}. For camera access, open in Chrome/Safari or use{' '}
+                <span className="font-semibold">Gallery</span>.
+              </p>
             </div>
           )}
 
-          {/* Photo 1: Government ID */}
-          <div className="space-y-2.5">
+          {/* 1. Government ID */}
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-semibold text-slate-900">
-                1. Government-Issued Photo ID <span className="text-rose-600">*</span>
+              <label className="text-sm font-medium text-slate-900">
+                1. Government ID
               </label>
               {idPhoto && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Ready ({formatBytes(idPhoto.compressedBytes)})
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-600">
-              National ID Card, Passport, Voter ID, or Driver&apos;s Licence. Photos are compressed
-              automatically for fast upload and encrypted privately for Electoral Officers only.
-            </p>
 
-            {/* Hidden camera & gallery inputs */}
             <input
               ref={idCameraRef}
               type="file"
@@ -661,91 +620,73 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             />
 
             {idPhoto ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-center gap-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center gap-3.5">
                 <img
                   src={idPhoto.previewUrl}
                   alt="Government ID preview"
-                  className="w-full sm:w-36 h-28 object-cover rounded-lg border border-slate-200 bg-white"
+                  className="w-24 h-18 object-cover rounded-lg border border-slate-200 bg-white shrink-0"
                 />
-                <div className="flex-1 w-full text-xs text-slate-600 space-y-1">
-                  <p className="font-semibold text-slate-900 truncate">{idPhoto.file.name}</p>
-                  <p>
-                    Optimized size: <span className="font-semibold">{formatBytes(idPhoto.compressedBytes)}</span>
-                    {idPhoto.originalBytes > idPhoto.compressedBytes && (
-                      <span className="text-slate-400">
-                        {' '}
-                        (down from {formatBytes(idPhoto.originalBytes)})
-                      </span>
-                    )}
-                  </p>
-                  {uploadedPaths.idPath && uploadedPaths.idFileRef === idPhoto.file && (
-                    <p className="text-emerald-700 font-medium">Uploaded securely ✓</p>
-                  )}
-                  <div className="pt-2 flex flex-wrap gap-2">
+                <div className="flex-1 min-w-0 space-y-2">
+                  <p className="text-xs font-medium text-slate-700 truncate">{idPhoto.file.name}</p>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => idCameraRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
                     >
-                      <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                      Retake Photo
+                      Retake
                     </button>
                     <button
                       type="button"
                       onClick={() => idGalleryRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
                     >
-                      <FileImage className="w-3.5 h-3.5" aria-hidden="true" />
-                      Choose File
+                      Replace
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={isProcessingId}
                   onClick={() => idCameraRef.current?.click()}
-                  className="min-h-[52px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-primary-300 bg-primary-50/50 hover:bg-primary-50 text-primary-700 text-sm font-semibold transition-colors disabled:opacity-60"
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 hover:bg-slate-100/80 text-slate-800 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
                 >
                   {isProcessingId ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    <Camera className="w-4 h-4 text-primary-600" aria-hidden="true" />
                   )}
-                  <span>{isProcessingId ? 'Compressing...' : 'Take Photo of ID'}</span>
+                  <span>{isProcessingId ? 'Preparing...' : 'Take Photo'}</span>
                 </button>
                 <button
                   type="button"
                   disabled={isProcessingId}
                   onClick={() => idGalleryRef.current?.click()}
-                  className="min-h-[52px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors disabled:opacity-60"
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
                 >
-                  <Upload className="w-4 h-4" aria-hidden="true" />
-                  <span>Choose from Gallery</span>
+                  <FileImage className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                  <span>Gallery</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Photo 2: Live Selfie */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+          {/* 2. Live Selfie */}
+          <div className="space-y-2 pt-2 border-t border-slate-100">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-semibold text-slate-900">
-                2. Live Selfie Photo <span className="text-rose-600">*</span>
+              <label className="text-sm font-medium text-slate-900">
+                2. Live Selfie
               </label>
               {selfiePhoto && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                   <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                   Ready ({formatBytes(selfiePhoto.compressedBytes)})
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-600">
-              Take a well-lit front-facing selfie so the Electoral Committee can confirm your identity
-              against your ID card.
-            </p>
 
             <input
               ref={selfieCameraRef}
@@ -766,197 +707,87 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             />
 
             {selfiePhoto ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-center gap-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center gap-3.5">
                 <img
                   src={selfiePhoto.previewUrl}
                   alt="Live selfie preview"
-                  className="w-28 h-28 object-cover rounded-xl border border-slate-200 bg-white"
+                  className="w-20 h-20 object-cover rounded-lg border border-slate-200 bg-white shrink-0"
                 />
-                <div className="flex-1 w-full text-xs text-slate-600 space-y-1">
-                  <p className="font-semibold text-slate-900 truncate">{selfiePhoto.file.name}</p>
-                  <p>
-                    Optimized size:{' '}
-                    <span className="font-semibold">{formatBytes(selfiePhoto.compressedBytes)}</span>
-                    {selfiePhoto.originalBytes > selfiePhoto.compressedBytes && (
-                      <span className="text-slate-400">
-                        {' '}
-                        (down from {formatBytes(selfiePhoto.originalBytes)})
-                      </span>
-                    )}
-                  </p>
-                  {uploadedPaths.selfiePath && uploadedPaths.selfieFileRef === selfiePhoto.file && (
-                    <p className="text-emerald-700 font-medium">Uploaded securely ✓</p>
-                  )}
-                  <div className="pt-2 flex flex-wrap gap-2">
+                <div className="flex-1 min-w-0 space-y-2">
+                  <p className="text-xs font-medium text-slate-700 truncate">{selfiePhoto.file.name}</p>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => selfieCameraRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
                     >
-                      <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                      Retake Selfie
+                      Retake
                     </button>
                     <button
                       type="button"
                       onClick={() => selfieGalleryRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
                     >
-                      <FileImage className="w-3.5 h-3.5" aria-hidden="true" />
-                      Choose File
+                      Replace
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={isProcessingSelfie}
                   onClick={() => selfieCameraRef.current?.click()}
-                  className="min-h-[52px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-primary-300 bg-primary-50/50 hover:bg-primary-50 text-primary-700 text-sm font-semibold transition-colors disabled:opacity-60"
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 hover:bg-slate-100/80 text-slate-800 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
                 >
                   {isProcessingSelfie ? (
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    <Camera className="w-4 h-4 text-primary-600" aria-hidden="true" />
                   )}
-                  <span>{isProcessingSelfie ? 'Compressing...' : 'Take Live Selfie'}</span>
+                  <span>{isProcessingSelfie ? 'Preparing...' : 'Take Selfie'}</span>
                 </button>
                 <button
                   type="button"
                   disabled={isProcessingSelfie}
                   onClick={() => selfieGalleryRef.current?.click()}
-                  className="min-h-[52px] flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors disabled:opacity-60"
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
                 >
-                  <Upload className="w-4 h-4" aria-hidden="true" />
-                  <span>Choose from Gallery</span>
+                  <Upload className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                  <span>Gallery</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Step 3: Create 6-Digit Voting PIN */}
-          <div className="space-y-3 pt-3 border-t border-slate-100">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                3. Create Your Personal 6-Digit Voting PIN <span className="text-rose-600">*</span>
-              </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
-                You will use this private PIN (with your phone number) to sign back in on Election
-                Day. Your one-time access code will be permanently retired after this step.
-              </p>
-            </div>
+          <p className="text-xs text-slate-500">
+            You will create your 6-digit Voting PIN after two Electoral Officers verify your ID.
+          </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label
-                  htmlFor="onboarding-new-pin"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  New 6-Digit PIN
-                </label>
-                <div className="relative">
-                  <input
-                    id="onboarding-new-pin"
-                    type={showNewPin ? 'text' : 'password'}
-                    inputMode="numeric"
-                    autoComplete="new-password"
-                    maxLength={6}
-                    value={newPin}
-                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
-                    className="w-full min-h-[46px] pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 text-base font-mono tracking-[0.28em] text-slate-900 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPin((prev) => !prev)}
-                    aria-label={showNewPin ? 'Hide new PIN' : 'Show new PIN'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-                  >
-                    {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="onboarding-confirm-pin"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Confirm 6-Digit PIN
-                </label>
-                <div className="relative">
-                  <input
-                    id="onboarding-confirm-pin"
-                    type={showConfirmPin ? 'text' : 'password'}
-                    inputMode="numeric"
-                    autoComplete="new-password"
-                    maxLength={6}
-                    value={confirmPin}
-                    onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
-                    className="w-full min-h-[46px] pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 text-base font-mono tracking-[0.28em] text-slate-900 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPin((prev) => !prev)}
-                    aria-label={showConfirmPin ? 'Hide confirmation PIN' : 'Show confirmation PIN'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-                  >
-                    {showConfirmPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Live PIN Feedback */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-              {newPin.length > 0 && !pinValidation.valid && pinValidation.reason && (
-                <span className="text-rose-600 font-medium">{pinValidation.reason}</span>
-              )}
-              {pinValidation.valid && (
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  PIN strength valid
-                </span>
-              )}
-              {confirmPin.length > 0 && !pinsMatch && (
-                <span className="text-rose-600 font-medium">PINs do not match yet.</span>
-              )}
-              {pinsMatch && pinValidation.valid && (
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  PINs match
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Progress Indicator */}
           {uploadStage && (
-            <div className="rounded-xl bg-primary-50 border border-primary-200 px-4 py-3 flex items-center gap-3 text-sm text-primary-900">
+            <div className="rounded-xl bg-primary-50 border border-primary-100 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-primary-900 font-medium">
               <Loader2 className="w-4 h-4 animate-spin text-primary-600 shrink-0" aria-hidden="true" />
-              <span className="font-medium">{uploadStageText[uploadStage]}</span>
+              <span>{stageText[uploadStage]}</span>
             </div>
           )}
 
-          {/* Alert Error Banner */}
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-rose-900 text-sm"
+              className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-rose-900 text-xs"
             >
-              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="flex-1 space-y-2">
                 <p className="font-medium">{errorMsg}</p>
                 {canRetryUpload && !isSubmitting && (
                   <button
                     type="button"
-                    onClick={() => handleCompleteOnboarding()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors"
+                    onClick={() => handleSubmitKycOnly()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
                   >
                     <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                    Retry Upload &amp; Activation
+                    Retry Upload
                   </button>
                 )}
               </div>
@@ -970,21 +801,19 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
               isProcessingId ||
               isProcessingSelfie ||
               !idPhoto ||
-              !selfiePhoto ||
-              !pinValidation.valid ||
-              !pinsMatch
+              !selfiePhoto
             }
-            className="w-full min-h-[50px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm sm:text-base transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                <span>Submitting Verification...</span>
+                <span>Submitting...</span>
               </>
             ) : (
               <>
                 <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                <span>Complete Activation &amp; Submit KYC</span>
+                <span>Submit for Verification</span>
               </>
             )}
           </button>
@@ -994,47 +823,52 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   }
 
   // ============================================================================
-  // STEP C: PIN Reset Only (Preserves Existing KYC Status & Approval!)
+  // STEP C: Create / Reset 6-Digit Voting PIN (ONLY after 2/2 KYC Approval!)
   // ============================================================================
-  if (activeStep === 'pin_reset' && activeDelegate) {
+  if (activeStep === 'pin_setup' && activeDelegate) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="bg-primary-600 text-white px-5 sm:px-6 py-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-primary-100">
-            Account Recovery
-          </p>
-          <h2 className="text-lg sm:text-xl font-heading font-bold text-white mt-0.5">
-            Set a New 6-Digit Voting PIN
-          </h2>
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-5">
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 mb-1">
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Identity Verified (2/2)
+            </span>
+            <h2 className="text-lg font-heading font-bold text-slate-900">
+              {isResetMode ? 'Set a New 6-Digit Voting PIN' : 'Create Your 6-Digit Voting PIN'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              {activeDelegate.full_name} · {activeDelegate.organization_name}
+            </p>
+          </div>
+          {onCancelSession && (
+            <button
+              type="button"
+              onClick={onCancelSession}
+              className="text-xs font-medium text-slate-400 hover:text-slate-700 shrink-0"
+            >
+              Sign out
+            </button>
+          )}
         </div>
 
-        <form onSubmit={handleCompletePinReset} className="p-5 sm:p-6 space-y-5" noValidate>
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="text-xs sm:text-sm text-emerald-950">
-              <p className="font-bold">{activeDelegate.full_name}</p>
-              <p className="text-emerald-900">{activeDelegate.organization_name}</p>
-              <p className="mt-1 text-emerald-800">
-                Your existing KYC verification status (
-                <span className="font-semibold">
-                  {KYC_STATUS_LABELS[activeDelegate.kyc_status]}
-                </span>
-                ) is preserved. You do not need to re-upload your ID or selfie.
-              </p>
-            </div>
-          </div>
+        <form onSubmit={handleSaveVotingPin} className="space-y-4" noValidate>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Choose a private 6-digit PIN to sign in and cast your ballot. Your one-time access code
+            will expire once your PIN is saved.
+          </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="space-y-3.5">
             <div>
               <label
-                htmlFor="reset-new-pin"
+                htmlFor="setup-new-pin"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                New 6-Digit PIN
+                6-Digit Voting PIN
               </label>
               <div className="relative">
                 <input
-                  id="reset-new-pin"
+                  id="setup-new-pin"
                   type={showNewPin ? 'text' : 'password'}
                   inputMode="numeric"
                   autoComplete="new-password"
@@ -1047,7 +881,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowNewPin((prev) => !prev)}
-                  aria-label={showNewPin ? 'Hide new PIN' : 'Show new PIN'}
+                  aria-label={showNewPin ? 'Hide PIN' : 'Show PIN'}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
                 >
                   {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1057,14 +891,14 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
 
             <div>
               <label
-                htmlFor="reset-confirm-pin"
+                htmlFor="setup-confirm-pin"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Confirm New 6-Digit PIN
+                Confirm 6-Digit PIN
               </label>
               <div className="relative">
                 <input
-                  id="reset-confirm-pin"
+                  id="setup-confirm-pin"
                   type={showConfirmPin ? 'text' : 'password'}
                   inputMode="numeric"
                   autoComplete="new-password"
@@ -1086,74 +920,69 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs min-h-[18px]">
             {newPin.length > 0 && !pinValidation.valid && pinValidation.reason && (
               <span className="text-rose-600 font-medium">{pinValidation.reason}</span>
             )}
             {pinValidation.valid && (
               <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                PIN strength valid
+                Strong PIN
               </span>
             )}
             {confirmPin.length > 0 && !pinsMatch && (
-              <span className="text-rose-600 font-medium">PINs do not match yet.</span>
+              <span className="text-rose-600 font-medium">PINs do not match.</span>
+            )}
+            {pinsMatch && pinValidation.valid && (
+              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                PINs match
+              </span>
             )}
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-rose-900 text-sm"
+              className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-rose-900 text-xs"
             >
-              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="font-medium">{errorMsg}</p>
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <button
-              type="submit"
-              disabled={isSubmitting || !pinValidation.valid || !pinsMatch}
-              className="w-full sm:flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>Saving New PIN...</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>Save New PIN &amp; Continue</span>
-                </>
-              )}
-            </button>
-            {onCancelSession && (
-              <button
-                type="button"
-                onClick={onCancelSession}
-                className="w-full sm:w-auto px-4 py-3 text-xs font-semibold text-slate-600 hover:text-slate-900"
-              >
-                Cancel
-              </button>
+          <button
+            type="submit"
+            disabled={isSubmitting || !pinValidation.valid || !pinsMatch}
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Saving PIN...</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-4 h-4" aria-hidden="true" />
+                <span>Save Voting PIN &amp; Continue</span>
+              </>
             )}
-          </div>
+          </button>
         </form>
       </div>
     );
   }
 
   // ============================================================================
-  // STEP A: 2-Tab Sign-In (First-Time Activation / PIN Reset vs Returning PIN)
+  // STEP A: Minimal Sign-In Card (Access Code vs Voting PIN)
   // ============================================================================
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      {/* 2-Tab Selector */}
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 sm:p-7 space-y-5">
+      {/* Compact Segmented Control */}
       <div
         role="tablist"
-        aria-label="Delegate sign-in method"
-        className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 p-1.5 gap-1.5"
+        aria-label="Sign-in method"
+        className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 gap-1"
       >
         <button
           type="button"
@@ -1164,14 +993,14 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             setErrorMsg(null);
             setIsPermanentlyLocked(false);
           }}
-          className={`min-h-[46px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+          className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === 'activation'
-              ? 'bg-white text-primary-700 shadow-sm border border-slate-200'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
-          <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>First-Time / PIN Reset</span>
+          <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Access Code</span>
         </button>
         <button
           type="button"
@@ -1182,182 +1011,149 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             setErrorMsg(null);
             setIsPermanentlyLocked(false);
           }}
-          className={`min-h-[46px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+          className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === 'pin'
-              ? 'bg-white text-primary-700 shadow-sm border border-slate-200'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-500 hover:text-slate-900'
           }`}
         >
-          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Returning Delegate PIN</span>
+          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>Voting PIN</span>
         </button>
       </div>
 
-      <div className="p-5 sm:p-6">
-        <div className="mb-5">
-          <h2 className="text-lg font-heading font-bold text-slate-900">
-            {activeTab === 'activation'
-              ? 'Activate Account or Reset PIN'
-              : 'Returning Delegate Sign In'}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            {activeTab === 'activation'
-              ? 'Enter your registered phone number and the one-time Access Code issued to you.'
-              : 'Enter your registered phone number and the 6-digit Voting PIN you created.'}
-          </p>
+      <form
+        onSubmit={activeTab === 'activation' ? handleAccessCodeSubmit : handlePinLoginSubmit}
+        className="space-y-4"
+        noValidate
+      >
+        <div>
+          <label
+            htmlFor="delegate-phone"
+            className="block text-xs font-semibold text-slate-700 mb-1.5"
+          >
+            Phone Number
+          </label>
+          <div className="relative">
+            <Phone
+              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="delegate-phone"
+              type="tel"
+              autoComplete="tel"
+              value={phoneInput}
+              onChange={(e) => {
+                setPhoneInput(e.target.value);
+                if (isPermanentlyLocked) setIsPermanentlyLocked(false);
+              }}
+              placeholder="076 100 246"
+              className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
+            />
+          </div>
+          {normalizedPhone && (
+            <p className="mt-1 text-[11px] text-emerald-700 font-medium">
+              {formatPhoneDisplay(normalizedPhone)}
+            </p>
+          )}
         </div>
 
-        <form
-          onSubmit={activeTab === 'activation' ? handleAccessCodeSubmit : handlePinLoginSubmit}
-          className="space-y-4"
-          noValidate
-        >
-          {/* Shared Phone Number Field */}
+        {activeTab === 'activation' ? (
           <div>
             <label
-              htmlFor="delegate-phone"
+              htmlFor="delegate-access-code"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Registered Phone Number
+              Access Code
+            </label>
+            <input
+              id="delegate-access-code"
+              type="text"
+              autoComplete="one-time-code"
+              spellCheck={false}
+              autoCapitalize="characters"
+              maxLength={9}
+              value={accessCodeInput}
+              onChange={(e) => setAccessCodeInput(formatAccessCodeInput(e.target.value))}
+              placeholder="XXXX-XXXX"
+              className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-mono uppercase tracking-[0.2em] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
+            />
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="delegate-pin"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              6-Digit Voting PIN
             </label>
             <div className="relative">
-              <Phone
-                className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
               <input
-                id="delegate-phone"
-                type="tel"
-                autoComplete="tel"
-                value={phoneInput}
-                onChange={(e) => {
-                  setPhoneInput(e.target.value);
-                  if (isPermanentlyLocked) setIsPermanentlyLocked(false);
-                }}
-                placeholder="e.g. 076 100 246 or +232 76 100 246"
-                className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
+                id="delegate-pin"
+                type={showLoginPin ? 'text' : 'password'}
+                inputMode="numeric"
+                autoComplete="current-password"
+                maxLength={6}
+                value={loginPinInput}
+                onChange={(e) => setLoginPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••••"
+                className="w-full min-h-[46px] pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 text-base font-mono tracking-[0.28em] text-slate-900 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
               />
+              <button
+                type="button"
+                onClick={() => setShowLoginPin((prev) => !prev)}
+                aria-label={showLoginPin ? 'Hide Voting PIN' : 'Show Voting PIN'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                {showLoginPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
-            <div className="mt-1.5 flex items-center justify-between text-xs min-h-[18px]">
-              {normalizedPhone ? (
-                <span className="text-emerald-700 font-medium">
-                  Recognized: {formatPhoneDisplay(normalizedPhone)}
-                </span>
-              ) : phoneInput.trim().length > 0 ? (
-                <span className="text-amber-700">
-                  Enter an 8/9-digit Sierra Leone number or full +country code
-                </span>
-              ) : (
-                <span className="text-slate-400">
-                  Sierra Leone local numbers automatically format to +232
-                </span>
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              Setting your PIN after approval or forgot it? Use the Access Code tab.
+            </p>
+          </div>
+        )}
+
+        {(errorMsg || cooldownSeconds > 0 || isPermanentlyLocked) && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 border border-rose-200 p-3 flex items-start gap-2.5 text-rose-900 text-xs"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              {errorMsg && <p className="font-medium">{errorMsg}</p>}
+              {isPermanentlyLocked && (
+                <p className="font-semibold text-rose-800">
+                  Account locked. Contact the Secretariat for a reset code.
+                </p>
+              )}
+              {!isPermanentlyLocked && cooldownSeconds > 0 && (
+                <p className="font-semibold text-rose-700 tabular-nums">
+                  Try again in {formatCooldown(cooldownSeconds)}.
+                </p>
               )}
             </div>
           </div>
+        )}
 
-          {activeTab === 'activation' ? (
-            <div>
-              <label
-                htmlFor="delegate-access-code"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                One-Time Access Code
-              </label>
-              <input
-                id="delegate-access-code"
-                type="text"
-                autoComplete="one-time-code"
-                spellCheck={false}
-                autoCapitalize="characters"
-                maxLength={9}
-                value={accessCodeInput}
-                onChange={(e) => setAccessCodeInput(formatAccessCodeInput(e.target.value))}
-                placeholder="XXXX-XXXX"
-                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-mono uppercase tracking-[0.2em] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
-              />
-            </div>
+        <button
+          type="submit"
+          disabled={isSubmitting || cooldownSeconds > 0}
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              <span>Verifying...</span>
+            </>
+          ) : cooldownSeconds > 0 ? (
+            <span>Wait {formatCooldown(cooldownSeconds)}</span>
           ) : (
-            <div>
-              <label
-                htmlFor="delegate-pin"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                6-Digit Voting PIN
-              </label>
-              <div className="relative">
-                <input
-                  id="delegate-pin"
-                  type={showLoginPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  maxLength={6}
-                  value={loginPinInput}
-                  onChange={(e) => setLoginPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="••••••"
-                  className="w-full min-h-[48px] pl-3.5 pr-11 py-2.5 rounded-xl border border-slate-300 text-base font-mono tracking-[0.28em] text-slate-900 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowLoginPin((prev) => !prev)}
-                  aria-label={showLoginPin ? 'Hide Voting PIN' : 'Show Voting PIN'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-                >
-                  {showLoginPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500">
-                Forgot your PIN? Contact the SLA Secretariat to request a one-time PIN reset code,
-                then use the <span className="font-semibold">First-Time / PIN Reset</span> tab.
-              </p>
-            </div>
+            <span>Continue</span>
           )}
-
-          {/* Error, Permanent Account Lock & 429 Cooldown Alert */}
-          {(errorMsg || cooldownSeconds > 0 || isPermanentlyLocked) && (
-            <div
-              role="alert"
-              className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-rose-900 text-xs sm:text-sm"
-            >
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-1">
-                {errorMsg && <p className="font-medium">{errorMsg}</p>}
-                {isPermanentlyLocked && (
-                  <p className="font-semibold text-rose-800">
-                    This delegate account is locked after repeated failed attempts. Please contact
-                    the Sole Code Issuer (SLA Secretariat) to request a one-time PIN reset code,
-                    then use the First-Time / PIN Reset tab.
-                  </p>
-                )}
-                {!isPermanentlyLocked && cooldownSeconds > 0 && (
-                  <p className="font-semibold text-rose-700 tabular-nums">
-                    Security cooldown active — please wait {formatCooldown(cooldownSeconds)} before
-                    trying again.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting || cooldownSeconds > 0}
-            className="w-full min-h-[50px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-sm sm:text-base transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                <span>Verifying...</span>
-              </>
-            ) : cooldownSeconds > 0 ? (
-              <span>Locked ({formatCooldown(cooldownSeconds)})</span>
-            ) : activeTab === 'activation' ? (
-              <span>Verify Access Code &amp; Continue</span>
-            ) : (
-              <span>Sign In to Voting Portal</span>
-            )}
-          </button>
-        </form>
-      </div>
+        </button>
+      </form>
     </div>
   );
 };

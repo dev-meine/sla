@@ -1237,7 +1237,7 @@ Deno.serve(async (req: Request) => {
 
       const failState = atomicFailRes.data as Record<string, unknown>;
 
-      if (Boolean(failState.is_permanently_locked)) {
+      if (failState.is_permanently_locked) {
         return jsonResponse(
           429,
           {
@@ -1250,7 +1250,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      if (Boolean(failState.cooldown_triggered) || !ipPhoneBump.allowed) {
+      if (failState.cooldown_triggered || !ipPhoneBump.allowed) {
         const retry = Math.max(
           1,
           Number(failState.retry_after_seconds || ipPhoneBump.retryAfterSeconds || DELEGATE_COOLDOWN_SECONDS),
@@ -1401,19 +1401,6 @@ Deno.serve(async (req: Request) => {
             cors.headers,
           );
         }
-        if (electionStatus !== "registration_open") {
-          return jsonResponse(
-            409,
-            {
-              ok: false,
-              code: "REGISTRATION_CLOSED",
-              error: "Delegate registration and KYC accreditation have closed for this election.",
-            },
-            cors.headers,
-          );
-        }
-      } else {
-        // pin_reset
         if (electionStatus === "voting_closed" || electionStatus === "certified") {
           return jsonResponse(
             409,
@@ -1430,7 +1417,38 @@ Deno.serve(async (req: Request) => {
             {
               ok: false,
               code: "NOT_ACCREDITED",
-              error: "The voter roll is frozen and only accredited (2/2 approved) delegates may proceed.",
+              error: "Delegate accreditation has closed and the voter roll is frozen. Only verified (2/2 approved) delegates may proceed.",
+            },
+            cors.headers,
+          );
+        }
+      } else {
+        // pin_reset — strictly verified (2/2 approved) delegates only
+        if (electionStatus === "draft") {
+          return jsonResponse(
+            409,
+            {
+              ok: false,
+              code: "REGISTRATION_NOT_OPEN",
+              error: "Delegate accreditation has not opened yet.",
+            },
+            cors.headers,
+          );
+        }
+        if (electionStatus === "voting_closed" || electionStatus === "certified") {
+          return jsonResponse(
+            409,
+            { ok: false, code: "VOTING_CLOSED", error: "Voting has closed for this election." },
+            cors.headers,
+          );
+        }
+        if (delegate.kyc_status !== "approved") {
+          return jsonResponse(
+            403,
+            {
+              ok: false,
+              code: "NOT_ACCREDITED",
+              error: "A Voting PIN can only be set after two Electoral Officers verify your identity.",
             },
             cors.headers,
           );
@@ -1689,7 +1707,9 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const allowedForOnboarding = sess.session_scope === "onboarding";
+    const allowedForOnboarding =
+      sess.session_scope === "onboarding" &&
+      (delegate.kyc_status === "not_started" || delegate.kyc_status === "rejected");
     const allowedForResubmit = sess.session_scope === "voter" && delegate.kyc_status === "rejected";
 
     if (!allowedForOnboarding && !allowedForResubmit) {
@@ -1796,13 +1816,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
-  // 6. COMPLETE ACTIVATION (onboarding scope + registration_open)
+  // 6. SUBMIT KYC (onboarding scope + registration_open — NO PIN until 2/2 verified!)
   // ==========================================================================
-  if (action === "complete_activation") {
+  if (action === "submit_kyc") {
     if (sess.session_scope !== "onboarding") {
       return jsonResponse(
         403,
-        { ok: false, error: "This action requires an active first-time onboarding session." },
+        { ok: false, error: "This action requires an active onboarding session." },
         cors.headers,
       );
     }
@@ -1815,17 +1835,12 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    if (!delegate.access_code_hash || delegate.access_code_used_at !== null) {
+    if (delegate.kyc_status !== "not_started") {
       return jsonResponse(
         409,
-        { ok: false, error: "This one-time access code has already been used." },
+        { ok: false, error: "Your identity verification photos have already been submitted." },
         cors.headers,
       );
-    }
-
-    const pinCheck = validateVotingPin(body.pin);
-    if (!pinCheck.ok) {
-      return jsonResponse(400, { ok: false, error: pinCheck.error }, cors.headers);
     }
 
     const idDocumentPath = typeof body.idDocumentPath === "string" ? body.idDocumentPath.trim() : "";
@@ -1844,53 +1859,25 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(400, { ok: false, error: uploadCheck.error }, cors.headers);
     }
 
-    const pinHash = await hashSecretPbkdf2(pinCheck.pin);
-    const nowIso = new Date().toISOString();
-
     const { data: updatedDelegate, error: updateErr } = await supabaseAdmin
       .from("election_delegates")
       .update({
-        pin_hash: pinHash,
         kyc_status: "submitted",
         kyc_submission_version: nextVersion,
         id_document_path: idDocumentPath,
         selfie_path: selfiePath,
         rejection_reason: null,
-        access_code_hash: null,
-        access_code_used_at: nowIso,
-        failed_login_attempts: 0,
-        locked_until: null,
-        is_permanently_locked: false,
       })
       .eq("id", delegate.id as string)
-      .is("access_code_used_at", null)
+      .eq("kyc_status", "not_started")
       .select("*")
       .maybeSingle();
 
     if (updateErr || !updatedDelegate) {
-      console.error("Failed completing delegate activation:", updateErr?.message);
+      console.error("Failed submitting delegate KYC:", updateErr?.message);
       return jsonResponse(
         409,
-        { ok: false, error: "Unable to complete activation (your code may have already been redeemed)." },
-        cors.headers,
-      );
-    }
-
-    const newExpiresAt = new Date(Date.now() + VOTER_SESSION_TTL_MS).toISOString();
-    const { data: promoted, error: promoteErr } = await supabaseAdmin.rpc(
-      "rpc_promote_delegate_session",
-      {
-        p_token_hash: voterTokenHash,
-        p_new_scope: "voter",
-        p_new_expires_at: newExpiresAt,
-      },
-    );
-
-    if (promoteErr || !promoted) {
-      console.error("Failed promoting delegate session after activation:", promoteErr?.message);
-      return jsonResponse(
-        500,
-        { ok: false, error: "Activation succeeded, but session upgrade failed. Please sign in with your new 6-digit PIN." },
+        { ok: false, error: "Unable to submit verification photos right now. Please refresh and try again." },
         cors.headers,
       );
     }
@@ -1898,7 +1885,7 @@ Deno.serve(async (req: Request) => {
     await writeDelegateAuditLog(supabaseAdmin, {
       electionId: election.id as string,
       delegateId: delegate.id as string,
-      action: "delegate_activation_completed",
+      action: "delegate_kyc_submitted",
       details: {
         organization_name: delegate.organization_name,
         kyc_submission_version: nextVersion,
@@ -1913,8 +1900,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         data: {
           delegate: toVoterDelegateProfile(updatedDelegate as Record<string, unknown>),
-          sessionScope: "voter",
-          expiresAt: newExpiresAt,
+          sessionScope: "onboarding",
         },
       },
       cors.headers,
@@ -1922,25 +1908,49 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
-  // 7. COMPLETE PIN RESET (pin_reset scope — PRESERVES existing KYC status & files!)
+  // 7. SET VOTING PIN / COMPLETE PIN RESET (STRICTLY after 2/2 KYC approval!)
   // ==========================================================================
-  if (action === "complete_pin_reset") {
-    if (sess.session_scope !== "pin_reset") {
+  if (action === "set_voting_pin" || action === "complete_pin_reset") {
+    const allowedScope =
+      sess.session_scope === "pin_reset" ||
+      (action === "set_voting_pin" && sess.session_scope === "onboarding");
+
+    if (!allowedScope) {
       return jsonResponse(
         403,
-        { ok: false, error: "This action requires an active PIN reset session." },
+        { ok: false, error: "This action requires an active verification or PIN reset session." },
         cors.headers,
       );
     }
 
-    if (election.status === "voting_closed" || election.status === "certified") {
-      return jsonResponse(409, { ok: false, error: "Voting has closed for this election." }, cors.headers);
+    if (delegate.kyc_status !== "approved") {
+      return jsonResponse(
+        403,
+        {
+          ok: false,
+          code: "NOT_ACCREDITED",
+          error: "You can only create a Voting PIN after two Electoral Officers have verified your identity.",
+        },
+        cors.headers,
+      );
+    }
+
+    if (
+      election.status === "draft" ||
+      election.status === "voting_closed" ||
+      election.status === "certified"
+    ) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Voting PIN setup is not open in the current election phase." },
+        cors.headers,
+      );
     }
 
     if (!delegate.access_code_hash || delegate.access_code_used_at !== null) {
       return jsonResponse(
         409,
-        { ok: false, error: "This PIN reset code has already been redeemed." },
+        { ok: false, error: "This one-time access code has already been redeemed." },
         cors.headers,
       );
     }
@@ -1964,6 +1974,7 @@ Deno.serve(async (req: Request) => {
         is_permanently_locked: false,
       })
       .eq("id", delegate.id as string)
+      .eq("kyc_status", "approved")
       .is("access_code_used_at", null)
       .select("*")
       .maybeSingle();
@@ -1971,7 +1982,7 @@ Deno.serve(async (req: Request) => {
     if (updateErr || !updatedDelegate) {
       return jsonResponse(
         409,
-        { ok: false, error: "Unable to complete PIN reset (the reset code may have already been used)." },
+        { ok: false, error: "Unable to save Voting PIN (the access code may have already been redeemed)." },
         cors.headers,
       );
     }
@@ -1989,15 +2000,20 @@ Deno.serve(async (req: Request) => {
     if (promoteErr || !promoted) {
       return jsonResponse(
         500,
-        { ok: false, error: "PIN updated, but session upgrade failed. Please sign in with your new PIN." },
+        { ok: false, error: "PIN saved, but session upgrade failed. Please sign in with your new 6-digit PIN." },
         cors.headers,
       );
     }
 
+    const auditAction =
+      sess.session_scope === "pin_reset"
+        ? "delegate_pin_reset_completed"
+        : "delegate_pin_created";
+
     await writeDelegateAuditLog(supabaseAdmin, {
       electionId: election.id as string,
       delegateId: delegate.id as string,
-      action: "delegate_pin_reset_completed",
+      action: auditAction,
       details: {
         organization_name: delegate.organization_name,
         preserved_kyc_status: updatedDelegate.kyc_status,
@@ -2021,72 +2037,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
-  // 8. GET STATUS (Returns fresh election/delegate/KYC/turnout status)
-  // ==========================================================================
-  if (action === "get_status") {
-    const kycVersion = Number(delegate.kyc_submission_version ?? 0);
-
-    const [approvalsRes, turnoutRes, publishedCountRes] = await Promise.all([
-      kycVersion > 0
-        ? supabaseAdmin
-            .from("election_kyc_approvals")
-            .select("id", { count: "exact", head: true })
-            .eq("delegate_id", delegate.id as string)
-            .eq("submission_version", kycVersion)
-        : Promise.resolve({ count: 0, error: null }),
-      supabaseAdmin
-        .from("election_turnout")
-        .select("voted_at")
-        .eq("election_id", election.id as string)
-        .eq("round_number", election.current_round as number)
-        .eq("delegate_id", delegate.id as string)
-        .maybeSingle(),
-      supabaseAdmin
-        .from("election_round_summaries")
-        .select("id", { count: "exact", head: true })
-        .eq("election_id", election.id as string)
-        .not("published_at", "is", null),
-    ]);
-
-    return jsonResponse(
-      200,
-      {
-        ok: true,
-        data: {
-          election: toPublicElectionInfo(election),
-          delegate: toVoterDelegateProfile(delegate),
-          sessionScope: sess.session_scope,
-          approvalsCount: approvalsRes.count ?? 0,
-          approvalsRequired: 2,
-          hasVotedCurrentRound: Boolean(turnoutRes.data),
-          votedAt: (turnoutRes.data?.voted_at as string | null) ?? null,
-          publishedResultsAvailable: (publishedCountRes.count ?? 0) > 0,
-          serverTime: new Date().toISOString(),
-        },
-      },
-      cors.headers,
-    );
-  }
-
-  // ==========================================================================
-  // ALL ACTIONS BELOW STRICTLY REQUIRE session_scope === 'voter'
-  // ==========================================================================
-  if (sess.session_scope !== "voter") {
-    return jsonResponse(
-      403,
-      { ok: false, code: "SCOPE_REQUIRED", error: "Please complete your account activation or PIN setup first." },
-      cors.headers,
-    );
-  }
-
-  // ==========================================================================
-  // 9. RESUBMIT KYC (voter scope + rejected + registration_open)
+  // 8. RESUBMIT KYC (onboarding or voter scope + rejected + registration_open)
   // ==========================================================================
   if (action === "resubmit_kyc") {
-    if (sess.session_scope !== "voter") {
+    if (sess.session_scope !== "onboarding" && sess.session_scope !== "voter") {
       return jsonResponse(
         403,
-        { ok: false, code: "SCOPE_REQUIRED", error: "Please complete your account activation or PIN setup first." },
+        { ok: false, code: "SCOPE_REQUIRED", error: "Please sign in with your access code to resubmit photos." },
         cors.headers,
       );
     }
@@ -2180,6 +2137,65 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(
       200,
       { ok: true, data: { delegate: toVoterDelegateProfile(updatedDelegate as Record<string, unknown>) } },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 9. GET STATUS (Returns fresh election/delegate/KYC/turnout status)
+  // ==========================================================================
+  if (action === "get_status") {
+    const kycVersion = Number(delegate.kyc_submission_version ?? 0);
+
+    const [approvalsRes, turnoutRes, publishedCountRes] = await Promise.all([
+      kycVersion > 0
+        ? supabaseAdmin
+            .from("election_kyc_approvals")
+            .select("id", { count: "exact", head: true })
+            .eq("delegate_id", delegate.id as string)
+            .eq("submission_version", kycVersion)
+        : Promise.resolve({ count: 0, error: null }),
+      supabaseAdmin
+        .from("election_turnout")
+        .select("voted_at")
+        .eq("election_id", election.id as string)
+        .eq("round_number", election.current_round as number)
+        .eq("delegate_id", delegate.id as string)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("election_round_summaries")
+        .select("id", { count: "exact", head: true })
+        .eq("election_id", election.id as string)
+        .not("published_at", "is", null),
+    ]);
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: toPublicElectionInfo(election),
+          delegate: toVoterDelegateProfile(delegate),
+          sessionScope: sess.session_scope,
+          approvalsCount: approvalsRes.count ?? 0,
+          approvalsRequired: 2,
+          hasVotedCurrentRound: Boolean(turnoutRes.data),
+          votedAt: (turnoutRes.data?.voted_at as string | null) ?? null,
+          publishedResultsAvailable: (publishedCountRes.count ?? 0) > 0,
+          serverTime: new Date().toISOString(),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // ALL ACTIONS BELOW STRICTLY REQUIRE session_scope === 'voter'
+  // ==========================================================================
+  if (sess.session_scope !== "voter") {
+    return jsonResponse(
+      403,
+      { ok: false, code: "SCOPE_REQUIRED", error: "Please create your 6-digit Voting PIN first." },
       cors.headers,
     );
   }

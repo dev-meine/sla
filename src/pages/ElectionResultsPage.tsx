@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Award,
   CheckCircle2,
   ChevronDown,
   Clock,
-  Eye,
   FileCheck2,
   Loader2,
   Printer,
@@ -14,7 +13,6 @@ import {
   Search,
   ShieldCheck,
   Users,
-  Vote,
   XCircle,
 } from 'lucide-react';
 import VotingShell from '../components/elections/VotingShell';
@@ -248,9 +246,6 @@ const ElectionResultsPage: React.FC = () => {
 
   const election = resultsData?.election ?? summary?.election ?? null;
   const serverTimeIso = resultsData?.serverTime ?? summary?.serverTime ?? null;
-  const resolvedSlug = slug || election?.slug;
-  const portalHref = resolvedSlug ? `/vote/${resolvedSlug}` : '/vote';
-  const observerHref = resolvedSlug ? `/vote/observer/${resolvedSlug}` : '/vote/observer';
 
   const enrichTallyCandidate = (item: CandidateTallyItem) => {
     const fallback = candidateLookup.get(item.candidate_id);
@@ -325,25 +320,11 @@ const ElectionResultsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Link
-              to={observerHref}
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold shadow-sm"
-            >
-              <Eye className="w-4 h-4" aria-hidden="true" />
-              <span>Open Live Observer Monitor</span>
-            </Link>
-            <Link
-              to={portalHref}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold"
-            >
-              <Vote className="w-4 h-4 text-primary-600" aria-hidden="true" />
-              <span>Delegate Portal</span>
-            </Link>
+          <div className="flex items-center justify-center pt-1">
             <button
               type="button"
               onClick={() => loadResults()}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               <span>Check Again</span>

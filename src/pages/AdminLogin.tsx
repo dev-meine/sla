@@ -29,7 +29,9 @@ const AdminLogin: React.FC = () => {
 
   useEffect(() => {
     if (!isAuthLoading && session && profile && profile.is_active) {
-      navigate('/admin', { replace: true });
+      navigate(profile.role === 'electoral_officer' ? '/admin/elections' : '/admin', {
+        replace: true,
+      });
     }
   }, [isAuthLoading, session, profile, navigate]);
 
@@ -83,7 +85,9 @@ const AdminLogin: React.FC = () => {
       }
 
       await refreshProfile();
-      navigate('/admin', { replace: true });
+      navigate(staffProfile.role === 'electoral_officer' ? '/admin/elections' : '/admin', {
+        replace: true,
+      });
     } catch {
       setError('An unexpected error occurred. Please try again.');
     } finally {

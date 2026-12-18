@@ -264,6 +264,21 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
 
         {/* Sidebar Bottom Footer Actions */}
         <div className="p-3 border-t border-slate-200/80 space-y-1 bg-slate-50/50">
+          {hasModule('elections') && (
+            <Link
+              to="/vote"
+              target="_blank"
+              rel="noopener noreferrer"
+              title={isCollapsed ? 'Open Voting Portal' : undefined}
+              className={`flex items-center rounded-lg text-xs font-medium text-primary-700 hover:bg-white hover:text-primary-800 hover:shadow-xs transition-all ${
+                isCollapsed ? 'justify-center h-10 w-10 mx-auto' : 'px-3 py-2 gap-2.5'
+              }`}
+            >
+              <Vote size={16} className="text-primary-600 flex-shrink-0" />
+              {!isCollapsed && <span>Open Voting Portal</span>}
+            </Link>
+          )}
+
           <Link
             to="/"
             target="_blank"

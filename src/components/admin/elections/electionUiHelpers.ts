@@ -523,7 +523,7 @@ export function buildWhatsAppInviteMessage(
       `Phone: ${formattedPhone}`,
       `One-Time Code: ${item.accessCode}`,
       '',
-      'Open the link, choose "First-Time Code / PIN Reset", enter your phone number and this code, and set a new private 6-digit Voting PIN. Your existing accreditation remains preserved.',
+      'Open the link, choose "Access Code", enter your phone number and this code, and set a new private 6-digit Voting PIN. Your existing accreditation remains preserved.',
       'Do not share this code with anyone.',
     ].join('\n');
   }
@@ -538,11 +538,11 @@ export function buildWhatsAppInviteMessage(
     '',
     'Steps:',
     '1. Open the voting link in Chrome or Safari.',
-    '2. Enter your phone number and one-time code.',
-    '3. Upload a clear photo of your Government ID and a live selfie.',
-    '4. Create your private 6-digit Voting PIN (used to cast your secret ballot on voting day).',
+    '2. Enter your phone number and access code, then upload your Government ID and a live selfie.',
+    '3. Wait for two Electoral Officers to verify your identity.',
+    '4. Once approved, sign back in with this same code to create your private 6-digit Voting PIN.',
     '',
-    'Please keep this code confidential. It expires immediately after activation.',
+    'Keep this code confidential. It stays active until you create your Voting PIN after verification.',
   ].join('\n');
 }
 
@@ -642,7 +642,7 @@ export function printIssuedCodeSlips(
         <div class="code-box">
           <div class="label">One-Time Access Code</div>
           <div class="code">${escapeHtml(item.accessCode)}</div>
-          <div class="hint">Expires immediately after activation. Never share your 6-digit Voting PIN.</div>
+          <div class="hint">Keep confidential. Expires once you set your 6-digit Voting PIN after 2/2 identity verification.</div>
         </div>
       </div>`
     )
