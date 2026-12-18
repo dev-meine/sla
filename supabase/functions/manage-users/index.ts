@@ -152,7 +152,7 @@ function sanitizePermissions(role: AdminRole, rawPermissions: unknown): AdminMod
   if (!Array.isArray(rawPermissions)) {
     return null;
   }
-  const validSet = new Set<string>(ALL_MODULES);
+  const validSet = new Set<string>(ALL_MODULES.filter((m) => m !== "elections"));
   const deduped = Array.from(
     new Set(
       rawPermissions.filter((item): item is AdminModuleKey =>
@@ -167,10 +167,21 @@ function sanitizePermissions(role: AdminRole, rawPermissions: unknown): AdminMod
 }
 
 function getRequestMetadata(req: Request): { ipAddress: string | null; userAgent: string | null } {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const ipAddress = forwarded
-    ? forwarded.split(",")[0]?.trim().slice(0, 64) ?? null
-    : req.headers.get("cf-connecting-ip")?.slice(0, 64) ?? null;
+  let forwardedRightmost: string | null = null;
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (hops.length > 0) {
+      forwardedRightmost = hops[hops.length - 1];
+    }
+  }
+  const rawIp = cfIp || realIp || forwardedRightmost || null;
+  const ipAddress = rawIp ? rawIp.slice(0, 64) : null;
   const userAgent = req.headers.get("user-agent")?.slice(0, 256) ?? null;
   return { ipAddress, userAgent };
 }
@@ -425,9 +436,9 @@ Deno.serve(async (req: Request) => {
       page += 1;
     }
 
-    const mergedUsers = (profiles ?? []).map((p) => ({
+    const mergedUsers = ((profiles ?? []) as Array<Record<string, unknown>>).map((p: Record<string, unknown>) => ({
       ...p,
-      last_sign_in_at: authMetaMap.get(p.id)?.last_sign_in_at ?? null,
+      last_sign_in_at: authMetaMap.get(p.id as string)?.last_sign_in_at ?? null,
     }));
 
     const { data: auditLogs, error: auditError } = await supabaseAdmin
@@ -501,9 +512,16 @@ Deno.serve(async (req: Request) => {
 
     const permissions = sanitizePermissions(role, body.permissions);
     if (!permissions) {
+      const requestedElections =
+        Array.isArray(body.permissions) && body.permissions.includes("elections");
       return jsonResponse(
         400,
-        { ok: false, error: "Please select at least one valid module permission." },
+        {
+          ok: false,
+          error: requestedElections
+            ? "The Elections module is reserved exclusively for Super Administrators and Electoral Officers."
+            : "Please select at least one valid module permission.",
+        },
         cors.headers,
       );
     }
@@ -613,9 +631,16 @@ Deno.serve(async (req: Request) => {
 
     const permissions = sanitizePermissions(role, body.permissions);
     if (!permissions) {
+      const requestedElections =
+        Array.isArray(body.permissions) && body.permissions.includes("elections");
       return jsonResponse(
         400,
-        { ok: false, error: "Please select at least one valid module permission." },
+        {
+          ok: false,
+          error: requestedElections
+            ? "The Elections module is reserved exclusively for Super Administrators and Electoral Officers."
+            : "Please select at least one valid module permission.",
+        },
         cors.headers,
       );
     }
@@ -832,13 +857,28 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(500, { ok: false, error: "Unable to verify election lock status." }, cors.headers);
       }
       if (lockCheck.elections.length > 0) {
+        const hasLiveVotingOrClosed = lockCheck.elections.some(
+          (e) => e.status === "voting_open" || e.status === "voting_closed",
+        );
+        if (hasLiveVotingOrClosed) {
+          return jsonResponse(
+            403,
+            {
+              ok: false,
+              error:
+                "Forbidden: Electoral Officer password resets are completely locked while voting is open or awaiting certification to preserve 2-of-3 committee independence.",
+            },
+            cors.headers,
+          );
+        }
+
         if (!callerProfile.can_manage_election_codes) {
           return jsonResponse(
             403,
             {
               ok: false,
               error:
-                "Forbidden: Non-owner administrators cannot reset Electoral Officer passwords while an election is frozen, open, or awaiting certification.",
+                "Forbidden: Non-owner administrators cannot reset Electoral Officer passwords while an election voter roll is frozen.",
             },
             cors.headers,
           );
@@ -852,12 +892,14 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(400, { ok: false, error: pwError }, cors.headers);
     }
 
-    const mustChange =
-      userId === callerUser.id
-        ? false
-        : typeof body.requirePasswordChange === "boolean"
-        ? body.requirePasswordChange
-        : true;
+    const isEmergencyOfficerReset = emergencyLockedElections.length > 0;
+    const mustChange = isEmergencyOfficerReset
+      ? true
+      : userId === callerUser.id
+      ? false
+      : typeof body.requirePasswordChange === "boolean"
+      ? body.requirePasswordChange
+      : true;
 
     const { error: pwUpdateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
       password: body.newPassword as string,
@@ -891,8 +933,6 @@ Deno.serve(async (req: Request) => {
         console.error("Profile password_reset_at sync error:", profileSyncError.message);
       }
     }
-
-    const isEmergencyOfficerReset = emergencyLockedElections.length > 0;
 
     await supabaseAdmin.from("admin_audit_logs").insert({
       actor_id: callerUser.id,

@@ -117,10 +117,21 @@ function jsonResponse(
 }
 
 function getRequestMetadata(req: Request): { ipAddress: string | null; userAgent: string | null } {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const ipAddress = forwarded
-    ? forwarded.split(",")[0]?.trim().slice(0, 64) ?? null
-    : req.headers.get("cf-connecting-ip")?.slice(0, 64) ?? null;
+  let forwardedRightmost: string | null = null;
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (hops.length > 0) {
+      forwardedRightmost = hops[hops.length - 1];
+    }
+  }
+  const rawIp = cfIp || realIp || forwardedRightmost || null;
+  const ipAddress = rawIp ? rawIp.slice(0, 64) : null;
   const userAgent = req.headers.get("user-agent")?.slice(0, 256) ?? null;
   return { ipAddress, userAgent };
 }
@@ -387,28 +398,34 @@ async function resolveElection(
     return null;
   }
 
+  const typedElections = allElections as Array<Record<string, unknown>>;
+
   if (preferPublished) {
     const { data: pubRows } = await supabaseAdmin
       .from("election_round_summaries")
       .select("election_id")
       .not("published_at", "is", null);
-    const pubSet = new Set((pubRows ?? []).map((r) => r.election_id as string));
-    const publishedMatch = allElections.find((e) => pubSet.has(e.id as string));
+    const pubSet = new Set(
+      ((pubRows ?? []) as Array<Record<string, unknown>>).map(
+        (r: Record<string, unknown>) => r.election_id as string,
+      ),
+    );
+    const publishedMatch = typedElections.find((e: Record<string, unknown>) => pubSet.has(e.id as string));
     if (publishedMatch) {
-      return publishedMatch as Record<string, unknown>;
+      return publishedMatch;
     }
   }
 
   // Prefer an actively running election phase before falling back to newest record
   const phasePriority = ["voting_open", "roll_frozen", "registration_open", "voting_closed", "certified", "draft"];
   for (const status of phasePriority) {
-    const match = allElections.find((e) => e.status === status);
+    const match = typedElections.find((e: Record<string, unknown>) => e.status === status);
     if (match) {
-      return match as Record<string, unknown>;
+      return match;
     }
   }
 
-  return allElections[0] as Record<string, unknown>;
+  return typedElections[0];
 }
 
 async function loadProfileNamesMap(
@@ -463,11 +480,12 @@ async function computePublicStats(
       .eq("round_number", currentRound),
   ]);
 
-  const delRows = delegatesRes.data ?? [];
+  const delRows = (delegatesRes.data ?? []) as Array<Record<string, unknown>>;
   const totalEligible = delRows.length;
-  const accreditedCount = delRows.filter((d) => d.kyc_status === "approved").length;
+  const accreditedCount = delRows.filter((d: Record<string, unknown>) => d.kyc_status === "approved").length;
   const pendingKycCount = delRows.filter(
-    (d) => d.kyc_status === "submitted" || d.kyc_status === "partially_approved",
+    (d: Record<string, unknown>) =>
+      d.kyc_status === "submitted" || d.kyc_status === "partially_approved",
   ).length;
   const quorumRequired = Math.ceil((totalEligible * quorumPercentage) / 100);
   const ballotsCast = turnoutCountRes.count ?? 0;
@@ -687,8 +705,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed loading election overview." }, cors.headers);
     }
 
-    const raceRows = racesRes.data ?? [];
-    const raceIds = raceRows.map((r) => r.id as string);
+    const raceRows = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+    const raceIds = raceRows.map((r: Record<string, unknown>) => r.id as string);
     const { data: candRows } = raceIds.length > 0
       ? await supabaseAdmin
           .from("election_candidates")
@@ -700,20 +718,20 @@ Deno.serve(async (req: Request) => {
       : { data: [] };
 
     const candsByRace = new Map<string, Record<string, unknown>[]>();
-    for (const c of candRows ?? []) {
+    for (const c of (candRows ?? []) as Array<Record<string, unknown>>) {
       const rid = c.race_id as string;
       const list = candsByRace.get(rid) ?? [];
-      list.push(c as Record<string, unknown>);
+      list.push(c);
       candsByRace.set(rid, list);
     }
 
-    const races = raceRows.map((r) => ({
+    const races = raceRows.map((r: Record<string, unknown>) => ({
       ...r,
       candidates: candsByRace.get(r.id as string) ?? [],
     }));
 
-    const publishedList = publishedRes.data ?? [];
-    const publishedRounds = publishedList.map((s) => s.round_number as number);
+    const publishedList = (publishedRes.data ?? []) as Array<Record<string, unknown>>;
+    const publishedRounds = publishedList.map((s: Record<string, unknown>) => s.round_number as number);
     let latestPublishedSummary: Record<string, unknown> | null = null;
     if (publishedList.length > 0) {
       const latest = publishedList[publishedList.length - 1] as Record<string, unknown>;
@@ -789,7 +807,10 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const allPublishedRounds = publishedSummaries.map((s) => s.round_number as number);
+    const typedPublishedSummaries = publishedSummaries as Array<Record<string, unknown>>;
+    const allPublishedRounds = typedPublishedSummaries.map(
+      (s: Record<string, unknown>) => s.round_number as number,
+    );
     let targetSummary: Record<string, unknown> | undefined;
 
     if (body.roundNumber !== undefined && body.roundNumber !== null) {
@@ -797,9 +818,9 @@ Deno.serve(async (req: Request) => {
       if (!Number.isInteger(requestedRound) || requestedRound < 1) {
         return jsonResponse(400, { ok: false, error: "Invalid roundNumber parameter." }, cors.headers);
       }
-      targetSummary = publishedSummaries.find((s) => s.round_number === requestedRound) as
-        | Record<string, unknown>
-        | undefined;
+      targetSummary = typedPublishedSummaries.find(
+        (s: Record<string, unknown>) => s.round_number === requestedRound,
+      );
       if (!targetSummary) {
         return jsonResponse(
           404,
@@ -848,8 +869,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed assembling official certified results." }, cors.headers);
     }
 
-    const raceRows = racesRes.data ?? [];
-    const raceIds = raceRows.map((r) => r.id as string);
+    const raceRows = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+    const raceIds = raceRows.map((r: Record<string, unknown>) => r.id as string);
     const { data: candRows } = raceIds.length > 0
       ? await supabaseAdmin
           .from("election_candidates")
@@ -876,8 +897,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const results = (resultsRes.data ?? [])
-      .map((res) => {
+    const results = ((resultsRes.data ?? []) as Array<Record<string, unknown>>)
+      .map((res: Record<string, unknown>) => {
         const meta = raceMetaMap.get(res.race_id as string);
         const tallies = Array.isArray(res.candidate_tallies)
           ? res.candidate_tallies.map((t: Record<string, unknown>) => {
@@ -897,9 +918,14 @@ Deno.serve(async (req: Request) => {
           display_order: meta?.display_order ?? 999,
         };
       })
-      .sort((a, b) => (a.display_order as number) - (b.display_order as number));
+      .sort(
+        (a: Record<string, unknown>, b: Record<string, unknown>) =>
+          (a.display_order as number) - (b.display_order as number),
+      );
 
-    const publishedReceipts = (receiptsRes.data ?? []).map((r) => r.receipt_code as string);
+    const publishedReceipts = ((receiptsRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (r: Record<string, unknown>) => r.receipt_code as string,
+    );
 
     return jsonResponse(
       200,
@@ -977,10 +1003,10 @@ Deno.serve(async (req: Request) => {
         ? (roundRacesCountRes.count ?? 0)
         : (totalRacesCountRes.count ?? 0);
 
-    const summaries = summariesRes.data ?? [];
+    const summaries = (summariesRes.data ?? []) as Array<Record<string, unknown>>;
     const publishedRounds = summaries
-      .filter((s) => Boolean(s.published_at))
-      .map((s) => s.round_number as number);
+      .filter((s: Record<string, unknown>) => Boolean(s.published_at))
+      .map((s: Record<string, unknown>) => s.round_number as number);
 
     const milestones: Array<{ label: string; timestamp: string }> = [];
     if (election.roll_frozen_at) {
@@ -1055,32 +1081,62 @@ Deno.serve(async (req: Request) => {
 
   // ==========================================================================
   // AUTH ACTIONS: VERIFY ACCESS CODE & LOGIN WITH PIN
-  // (Strict anti-enumeration, dummy PBKDF2, dual IP + per-delegate lockout)
+  // (Strict anti-enumeration, dummy PBKDF2, fail-closed IP + IP/phone + atomic delegate lockout)
   // ==========================================================================
   if (action === "verify_access_code" || action === "login_pin") {
     const ipHash = await sha256Hex(`sla-ip-rl:${serviceRoleKey.slice(0, 16)}:${ipAddress ?? "unknown"}`);
     const ipBucketKey = `voter_auth_ip:${ipHash}`;
 
-    const checkIpRateLimit = async (increment: boolean) => {
+    const checkRateLimitBucket = async (
+      bucketKey: string,
+      maxAttempts: number,
+      windowSeconds: number,
+      blockSeconds: number,
+      increment: boolean,
+    ): Promise<{ ok: boolean; allowed: boolean; retryAfterSeconds: number }> => {
       const { data, error } = await supabaseAdmin.rpc("rpc_check_and_bump_rate_limit", {
-        p_bucket_key: ipBucketKey,
-        p_max_attempts: IP_AUTH_MAX_FAILS,
-        p_window_seconds: IP_AUTH_WINDOW_SECONDS,
-        p_block_seconds: IP_AUTH_BLOCK_SECONDS,
+        p_bucket_key: bucketKey,
+        p_max_attempts: maxAttempts,
+        p_window_seconds: windowSeconds,
+        p_block_seconds: blockSeconds,
         p_increment: increment,
       });
       if (error || !data || typeof data !== "object") {
-        return { allowed: true, retryAfterSeconds: 0 };
+        console.error(`Rate limit RPC failed closed for bucket ${bucketKey.slice(0, 24)}:`, error?.message);
+        return { ok: false, allowed: false, retryAfterSeconds: 60 };
       }
       const obj = data as Record<string, unknown>;
       return {
+        ok: true,
         allowed: Boolean(obj.allowed),
         retryAfterSeconds: Number(obj.retry_after_seconds ?? 0),
       };
     };
 
-    // Pre-check IP block before doing heavy crypto work
+    const checkIpRateLimit = (increment: boolean) =>
+      checkRateLimitBucket(
+        ipBucketKey,
+        IP_AUTH_MAX_FAILS,
+        IP_AUTH_WINDOW_SECONDS,
+        IP_AUTH_BLOCK_SECONDS,
+        increment,
+      );
+
+    // Pre-check IP block before doing heavy crypto work (fail-closed on RPC error)
     const preCheck = await checkIpRateLimit(false);
+    if (!preCheck.ok) {
+      return jsonResponse(
+        503,
+        {
+          ok: false,
+          code: "RATE_LIMIT_UNAVAILABLE",
+          error: "Authentication service is temporarily busy. Please try again in a moment.",
+          retryAfterSeconds: preCheck.retryAfterSeconds,
+        },
+        cors.headers,
+        { "Retry-After": String(preCheck.retryAfterSeconds) },
+      );
+    }
     if (!preCheck.allowed) {
       const retry = Math.max(1, preCheck.retryAfterSeconds);
       return jsonResponse(
@@ -1096,20 +1152,92 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const phoneE164 = normalizePhoneE164(body.phone);
+    const election = await resolveElection(supabaseAdmin, body.slug);
+
+    // Unified IP+phone bucket eliminates fail-#5 401-vs-429 enumeration between unknown & registered phones
+    const ipPhoneBucketKey = phoneE164
+      ? `voter_auth_ip_phone:${await sha256Hex(
+          `sla-ip-phone-rl:${serviceRoleKey.slice(0, 16)}:${ipAddress ?? "unknown"}:${
+            (election?.id as string | undefined) ?? "none"
+          }:${phoneE164}`,
+        )}`
+      : null;
+
+    const checkIpPhoneRateLimit = async (increment: boolean) => {
+      if (!ipPhoneBucketKey) {
+        return { ok: true, allowed: true, retryAfterSeconds: 0 };
+      }
+      return await checkRateLimitBucket(
+        ipPhoneBucketKey,
+        DELEGATE_COOLDOWN_ATTEMPTS,
+        DELEGATE_COOLDOWN_SECONDS,
+        DELEGATE_COOLDOWN_SECONDS,
+        increment,
+      );
+    };
+
+    // Pre-check IP+phone cooldown BEFORE touching election_delegates
+    const ipPhonePreCheck = await checkIpPhoneRateLimit(false);
+    if (!ipPhonePreCheck.ok) {
+      return jsonResponse(
+        503,
+        {
+          ok: false,
+          code: "RATE_LIMIT_UNAVAILABLE",
+          error: "Authentication service is temporarily busy. Please try again in a moment.",
+          retryAfterSeconds: ipPhonePreCheck.retryAfterSeconds,
+        },
+        cors.headers,
+        { "Retry-After": String(ipPhonePreCheck.retryAfterSeconds) },
+      );
+    }
+    if (!ipPhonePreCheck.allowed) {
+      await verifySecretPbkdf2("cooldown-dummy", DUMMY_PBKDF2_HASH);
+      const retry = Math.max(1, ipPhonePreCheck.retryAfterSeconds);
+      return jsonResponse(
+        429,
+        {
+          ok: false,
+          code: "ACCOUNT_COOLDOWN",
+          error: "Too many failed attempts. Please wait before trying again.",
+          retryAfterSeconds: retry,
+        },
+        cors.headers,
+        { "Retry-After": String(retry) },
+      );
+    }
+
     const recordDelegateFailure = async (delegate: Record<string, unknown>): Promise<Response> => {
-      const nextAttempts = Number(delegate.failed_login_attempts ?? 0) + 1;
-      const ipBump = await checkIpRateLimit(true);
+      const [atomicFailRes, ipBump, ipPhoneBump] = await Promise.all([
+        supabaseAdmin.rpc("rpc_record_delegate_auth_failure", {
+          p_delegate_id: delegate.id as string,
+          p_cooldown_threshold: DELEGATE_COOLDOWN_ATTEMPTS,
+          p_cooldown_seconds: DELEGATE_COOLDOWN_SECONDS,
+          p_lock_threshold: DELEGATE_PERMANENT_LOCK_ATTEMPTS,
+        }),
+        checkIpRateLimit(true),
+        checkIpPhoneRateLimit(true),
+      ]);
 
-      if (nextAttempts >= DELEGATE_PERMANENT_LOCK_ATTEMPTS) {
-        await supabaseAdmin
-          .from("election_delegates")
-          .update({
-            failed_login_attempts: nextAttempts,
-            is_permanently_locked: true,
-            locked_until: null,
-          })
-          .eq("id", delegate.id as string);
+      if (atomicFailRes.error || !atomicFailRes.data || typeof atomicFailRes.data !== "object") {
+        console.error("Atomic delegate auth failure RPC failed:", atomicFailRes.error?.message);
+        return jsonResponse(
+          503,
+          {
+            ok: false,
+            code: "AUTH_SERVICE_UNAVAILABLE",
+            error: "Authentication service is temporarily busy. Please try again shortly.",
+            retryAfterSeconds: 60,
+          },
+          cors.headers,
+          { "Retry-After": "60" },
+        );
+      }
 
+      const failState = atomicFailRes.data as Record<string, unknown>;
+
+      if (Boolean(failState.is_permanently_locked)) {
         return jsonResponse(
           429,
           {
@@ -1122,33 +1250,23 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      if (nextAttempts >= DELEGATE_COOLDOWN_ATTEMPTS && nextAttempts % DELEGATE_COOLDOWN_ATTEMPTS === 0) {
-        const lockedUntilIso = new Date(Date.now() + DELEGATE_COOLDOWN_SECONDS * 1000).toISOString();
-        await supabaseAdmin
-          .from("election_delegates")
-          .update({
-            failed_login_attempts: nextAttempts,
-            locked_until: lockedUntilIso,
-          })
-          .eq("id", delegate.id as string);
-
+      if (Boolean(failState.cooldown_triggered) || !ipPhoneBump.allowed) {
+        const retry = Math.max(
+          1,
+          Number(failState.retry_after_seconds || ipPhoneBump.retryAfterSeconds || DELEGATE_COOLDOWN_SECONDS),
+        );
         return jsonResponse(
           429,
           {
             ok: false,
             code: "ACCOUNT_COOLDOWN",
             error: "Too many failed attempts. Please wait 15 minutes before trying again.",
-            retryAfterSeconds: DELEGATE_COOLDOWN_SECONDS,
+            retryAfterSeconds: retry,
           },
           cors.headers,
-          { "Retry-After": String(DELEGATE_COOLDOWN_SECONDS) },
+          { "Retry-After": String(retry) },
         );
       }
-
-      await supabaseAdmin
-        .from("election_delegates")
-        .update({ failed_login_attempts: nextAttempts })
-        .eq("id", delegate.id as string);
 
       if (!ipBump.allowed) {
         const retry = Math.max(1, ipBump.retryAfterSeconds);
@@ -1170,7 +1288,24 @@ Deno.serve(async (req: Request) => {
 
     const failGenericWithDummyWork = async (secretInput: string): Promise<Response> => {
       await verifySecretPbkdf2(secretInput || "dummy-secret", DUMMY_PBKDF2_HASH);
-      const ipBump = await checkIpRateLimit(true);
+      const [ipBump, ipPhoneBump] = await Promise.all([
+        checkIpRateLimit(true),
+        checkIpPhoneRateLimit(true),
+      ]);
+      if (!ipPhoneBump.allowed) {
+        const retry = Math.max(1, ipPhoneBump.retryAfterSeconds || DELEGATE_COOLDOWN_SECONDS);
+        return jsonResponse(
+          429,
+          {
+            ok: false,
+            code: "ACCOUNT_COOLDOWN",
+            error: "Too many failed attempts. Please wait 15 minutes before trying again.",
+            retryAfterSeconds: retry,
+          },
+          cors.headers,
+          { "Retry-After": String(retry) },
+        );
+      }
       if (!ipBump.allowed) {
         const retry = Math.max(1, ipBump.retryAfterSeconds);
         return jsonResponse(
@@ -1187,9 +1322,6 @@ Deno.serve(async (req: Request) => {
       }
       return jsonResponse(401, { ok: false, code: "INVALID_CREDENTIALS", error: GENERIC_AUTH_ERROR }, cors.headers);
     };
-
-    const phoneE164 = normalizePhoneE164(body.phone);
-    const election = await resolveElection(supabaseAdmin, body.slug);
 
     if (action === "verify_access_code") {
       const rawCode = typeof body.accessCode === "string" ? body.accessCode : "";
@@ -1305,12 +1437,15 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Reset failure counter upon valid verification
+      // Reset failure counter and IP+phone cooldown bucket upon valid verification
       if ((delegate.failed_login_attempts as number) > 0 || delegate.locked_until) {
         await supabaseAdmin
           .from("election_delegates")
           .update({ failed_login_attempts: 0, locked_until: null })
           .eq("id", delegate.id as string);
+      }
+      if (ipPhoneBucketKey) {
+        await supabaseAdmin.rpc("rpc_reset_rate_limit", { p_bucket_key: ipPhoneBucketKey });
       }
 
       const sessionScope: "onboarding" | "pin_reset" =
@@ -1414,12 +1549,15 @@ Deno.serve(async (req: Request) => {
       return await recordDelegateFailure(delegate as Record<string, unknown>);
     }
 
-    // Reset failed login counter on successful sign-in
+    // Reset failed login counter and IP+phone cooldown bucket on successful sign-in
     if ((delegate.failed_login_attempts as number) > 0 || delegate.locked_until) {
       await supabaseAdmin
         .from("election_delegates")
         .update({ failed_login_attempts: 0, locked_until: null })
         .eq("id", delegate.id as string);
+    }
+    if (ipPhoneBucketKey) {
+      await supabaseAdmin.rpc("rpc_reset_rate_limit", { p_bucket_key: ipPhoneBucketKey });
     }
 
     const rawToken = generateOpaqueVoterToken();
@@ -1575,8 +1713,8 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Enforce max 5 upload-URL requests per hour per delegate
-    const { data: rlData } = await supabaseAdmin.rpc("rpc_check_and_bump_rate_limit", {
+    // Enforce max 5 upload-URL requests per hour per delegate (fail-closed on RPC error)
+    const { data: rlData, error: rlErr } = await supabaseAdmin.rpc("rpc_check_and_bump_rate_limit", {
       p_bucket_key: `kyc_upload:${delegate.id as string}`,
       p_max_attempts: KYC_UPLOAD_RATE_LIMIT_THRESHOLD,
       p_window_seconds: KYC_UPLOAD_WINDOW_SECONDS,
@@ -1584,7 +1722,16 @@ Deno.serve(async (req: Request) => {
       p_increment: true,
     });
 
-    if (rlData && typeof rlData === "object" && !(rlData as Record<string, unknown>).allowed) {
+    if (rlErr || !rlData || typeof rlData !== "object") {
+      console.error("KYC upload rate-limit RPC failed closed:", rlErr?.message);
+      return jsonResponse(
+        503,
+        { ok: false, code: "RATE_LIMIT_UNAVAILABLE", error: "Upload service is temporarily busy. Please retry shortly." },
+        cors.headers,
+      );
+    }
+
+    if (!(rlData as Record<string, unknown>).allowed) {
       const retry = Math.max(1, Number((rlData as Record<string, unknown>).retry_after_seconds ?? 3600));
       return jsonResponse(
         429,
@@ -1936,6 +2083,14 @@ Deno.serve(async (req: Request) => {
   // 9. RESUBMIT KYC (voter scope + rejected + registration_open)
   // ==========================================================================
   if (action === "resubmit_kyc") {
+    if (sess.session_scope !== "voter") {
+      return jsonResponse(
+        403,
+        { ok: false, code: "SCOPE_REQUIRED", error: "Please complete your account activation or PIN setup first." },
+        cors.headers,
+      );
+    }
+
     if (election.status !== "registration_open") {
       return jsonResponse(
         409,
@@ -2033,6 +2188,14 @@ Deno.serve(async (req: Request) => {
   // 10. GET BALLOT (voter + approved + voting_open + before deadline + unvoted)
   // ==========================================================================
   if (action === "get_ballot") {
+    if (sess.session_scope !== "voter") {
+      return jsonResponse(
+        403,
+        { ok: false, code: "SCOPE_REQUIRED", error: "Please complete your account activation or PIN setup first." },
+        cors.headers,
+      );
+    }
+
     if (delegate.kyc_status !== "approved") {
       return jsonResponse(
         403,
@@ -2088,7 +2251,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: roundRaces, error: rrErr } = await supabaseAdmin
       .from("election_round_races")
-      .select("race_id, ballot_mode, eligible_candidate_ids")
+      .select("race_id, ballot_mode, eligible_candidate_ids, seats_to_fill")
       .eq("election_id", election.id as string)
       .eq("round_number", currentRound);
 
@@ -2096,7 +2259,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(409, { ok: false, error: "No active ballot positions are configured for this round." }, cors.headers);
     }
 
-    const raceIds = roundRaces.map((rr) => rr.race_id as string);
+    const typedRoundRaces = roundRaces as Array<Record<string, unknown>>;
+    const raceIds = typedRoundRaces.map((rr: Record<string, unknown>) => rr.race_id as string);
     const [racesRes, candsRes] = await Promise.all([
       supabaseAdmin
         .from("election_races")
@@ -2118,45 +2282,56 @@ Deno.serve(async (req: Request) => {
 
     const rrMap = new Map<
       string,
-      { race_id: string; ballot_mode: "unopposed" | "contested"; eligible_candidate_ids: string[] | null }
+      {
+        race_id: string;
+        ballot_mode: "unopposed" | "contested";
+        eligible_candidate_ids: string[] | null;
+        seats_to_fill: number | null;
+      }
     >();
-    for (const rr of roundRaces as Array<Record<string, unknown>>) {
+    for (const rr of typedRoundRaces) {
       rrMap.set(rr.race_id as string, {
         race_id: rr.race_id as string,
         ballot_mode: rr.ballot_mode as "unopposed" | "contested",
         eligible_candidate_ids: Array.isArray(rr.eligible_candidate_ids)
           ? (rr.eligible_candidate_ids as string[])
           : null,
+        seats_to_fill:
+          typeof rr.seats_to_fill === "number" && Number.isInteger(rr.seats_to_fill)
+            ? rr.seats_to_fill
+            : null,
       });
     }
     const candsByRace = new Map<string, Record<string, unknown>[]>();
-    for (const c of candsRes.data ?? []) {
+    for (const c of (candsRes.data ?? []) as Array<Record<string, unknown>>) {
       const rid = c.race_id as string;
       const list = candsByRace.get(rid) ?? [];
-      list.push(c as Record<string, unknown>);
+      list.push(c);
       candsByRace.set(rid, list);
     }
 
-    const races = (racesRes.data ?? []).map((race) => {
-      const rr = rrMap.get(race.id as string)!;
-      const eligibleIds = Array.isArray(rr.eligible_candidate_ids)
-        ? new Set(rr.eligible_candidate_ids as string[])
-        : null;
-      const raceCandidates = (candsByRace.get(race.id as string) ?? []).filter(
-        (c) => !eligibleIds || eligibleIds.has(c.id as string),
-      );
+    const races = ((racesRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (race: Record<string, unknown>) => {
+        const rr = rrMap.get(race.id as string)!;
+        const eligibleIds = Array.isArray(rr.eligible_candidate_ids)
+          ? new Set(rr.eligible_candidate_ids as string[])
+          : null;
+        const raceCandidates = (candsByRace.get(race.id as string) ?? []).filter(
+          (c: Record<string, unknown>) => !eligibleIds || eligibleIds.has(c.id as string),
+        );
 
-      return {
-        race_id: race.id as string,
-        position_title: race.position_title as string,
-        display_order: race.display_order as number,
-        seats_to_fill: race.seats_to_fill as number,
-        allow_abstain: race.allow_abstain as boolean,
-        description: (race.description as string | null) ?? null,
-        ballot_mode: rr.ballot_mode as "unopposed" | "contested",
-        candidates: raceCandidates,
-      };
-    });
+        return {
+          race_id: race.id as string,
+          position_title: race.position_title as string,
+          display_order: race.display_order as number,
+          seats_to_fill: rr.seats_to_fill ?? (race.seats_to_fill as number),
+          allow_abstain: race.allow_abstain as boolean,
+          description: (race.description as string | null) ?? null,
+          ballot_mode: rr.ballot_mode as "unopposed" | "contested",
+          candidates: raceCandidates,
+        };
+      },
+    );
 
     return jsonResponse(
       200,
@@ -2178,6 +2353,14 @@ Deno.serve(async (req: Request) => {
   // 11. CAST BALLOT (Atomic Secret Ballot via app_private.cast_delegate_ballot)
   // ==========================================================================
   if (action === "cast_ballot") {
+    if (sess.session_scope !== "voter") {
+      return jsonResponse(
+        403,
+        { ok: false, code: "SCOPE_REQUIRED", error: "Please complete your account activation or PIN setup first." },
+        cors.headers,
+      );
+    }
+
     if (!Array.isArray(body.selections) || body.selections.length === 0) {
       return jsonResponse(400, { ok: false, error: "Ballot selections are required." }, cors.headers);
     }

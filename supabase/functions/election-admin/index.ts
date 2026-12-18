@@ -101,10 +101,21 @@ function jsonResponse(
 }
 
 function getRequestMetadata(req: Request): { ipAddress: string | null; userAgent: string | null } {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const ipAddress = forwarded
-    ? forwarded.split(",")[0]?.trim().slice(0, 64) ?? null
-    : req.headers.get("cf-connecting-ip")?.slice(0, 64) ?? null;
+  let forwardedRightmost: string | null = null;
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (hops.length > 0) {
+      forwardedRightmost = hops[hops.length - 1];
+    }
+  }
+  const rawIp = cfIp || realIp || forwardedRightmost || null;
+  const ipAddress = rawIp ? rawIp.slice(0, 64) : null;
   const userAgent = req.headers.get("user-agent")?.slice(0, 256) ?? null;
   return { ipAddress, userAgent };
 }
@@ -521,14 +532,14 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load elections." }, cors.headers);
     }
 
-    const elections = (electionsRes.data ?? []).map((e) =>
-      normalizeElectionRecord(e as Record<string, unknown>)
+    const elections = ((electionsRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (e: Record<string, unknown>) => normalizeElectionRecord(e),
     );
     const committeeOfficers = officersRes.data ?? [];
 
     let activeElection = elections[0] ?? null;
     if (requestedElectionId) {
-      const matched = elections.find((e) => e.id === requestedElectionId) ?? null;
+      const matched = elections.find((e: Record<string, unknown>) => e.id === requestedElectionId) ?? null;
       if (!matched) {
         return jsonResponse(404, { ok: false, error: "Requested election not found." }, cors.headers);
       }
@@ -640,8 +651,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load election workspace data." }, cors.headers);
     }
 
-    const raceRows = racesRes.data ?? [];
-    const raceIds = raceRows.map((r) => r.id as string);
+    const raceRows = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+    const raceIds = raceRows.map((r: Record<string, unknown>) => r.id as string);
     const rawDelegates = (delegatesRes.data ?? []) as RawDelegateRow[];
     const delegateIds = rawDelegates.map((d) => d.id);
 
@@ -671,10 +682,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load election details." }, cors.headers);
     }
 
-    const candidateRows = candidatesRes.data ?? [];
+    const candidateRows = (candidatesRes.data ?? []) as Array<Record<string, unknown>>;
     const approvalRows = (approvalsRes.data ?? []) as RawApprovalRow[];
-    const actionRows = actionsRes.data ?? [];
-    const summaryRows = summariesRes.data ?? [];
+    const actionRows = (actionsRes.data ?? []) as Array<Record<string, unknown>>;
+    const summaryRows = (summariesRes.data ?? []) as Array<Record<string, unknown>>;
 
     // Collect all referenced officer/staff IDs to resolve names/emails in one batch
     const actorIdSet = new Set<string>();
@@ -734,7 +745,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const raceMetaMap = new Map<string, { position_title: string; display_order: number }>();
-    const races = raceRows.map((r) => {
+    const races = raceRows.map((r: Record<string, unknown>) => {
       raceMetaMap.set(r.id as string, {
         position_title: r.position_title as string,
         display_order: r.display_order as number,
@@ -745,12 +756,14 @@ Deno.serve(async (req: Request) => {
       };
     });
 
-    const votedDelegateIds = (turnoutRes.data ?? []).map((t) => t.delegate_id as string);
+    const votedDelegateIds = ((turnoutRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (t: Record<string, unknown>) => t.delegate_id as string,
+    );
     const votedSet = new Set<string>(votedDelegateIds);
 
     const delegates = rawDelegates.map((d) => mapSanitizedDelegate(d, approvalRows, profileMap, votedSet));
 
-    const committeeActions = actionRows.map((act) => {
+    const committeeActions = actionRows.map((act: Record<string, unknown>) => {
       const proposer = act.proposed_by ? profileMap.get(act.proposed_by as string) : null;
       const confirmer = act.confirmed_by ? profileMap.get(act.confirmed_by as string) : null;
       const canceller = act.cancelled_by ? profileMap.get(act.cancelled_by as string) : null;
@@ -767,7 +780,7 @@ Deno.serve(async (req: Request) => {
       };
     });
 
-    const roundSummaries = summaryRows.map((s) => ({
+    const roundSummaries = summaryRows.map((s: Record<string, unknown>) => ({
       ...s,
       certified_by_1_name: profileMap.get(s.certified_by_1 as string)?.full_name ?? null,
       certified_by_2_name: profileMap.get(s.certified_by_2 as string)?.full_name ?? null,
@@ -779,8 +792,8 @@ Deno.serve(async (req: Request) => {
         : null,
     }));
 
-    const results = (resultsRes.data ?? [])
-      .map((res) => {
+    const results = ((resultsRes.data ?? []) as Array<Record<string, unknown>>)
+      .map((res: Record<string, unknown>) => {
         const meta = raceMetaMap.get(res.race_id as string);
         const tallies = Array.isArray(res.candidate_tallies)
           ? res.candidate_tallies.map((t: Record<string, unknown>) => {
@@ -800,7 +813,7 @@ Deno.serve(async (req: Request) => {
           display_order: meta?.display_order ?? 999,
         };
       })
-      .sort((a, b) => {
+      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
         if (a.round_number !== b.round_number) {
           return (a.round_number as number) - (b.round_number as number);
         }
@@ -1301,7 +1314,11 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load election positions." }, cors.headers);
     }
 
-    const existingIds = new Set((currentRaces ?? []).map((r) => r.id as string));
+    const existingIds = new Set(
+      ((currentRaces ?? []) as Array<Record<string, unknown>>).map(
+        (r: Record<string, unknown>) => r.id as string,
+      ),
+    );
     if (existingIds.size !== orderedIds.length || orderedIds.some((id) => !existingIds.has(id))) {
       return jsonResponse(
         400,
@@ -1848,13 +1865,14 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to prepare delegate import." }, cors.headers);
     }
 
+    const typedExistingRows = (existingRows ?? []) as Array<Record<string, unknown>>;
     const seenOrgs = new Set<string>(
-      (existingRows ?? []).map((r) => String(r.organization_name).toLowerCase()),
+      typedExistingRows.map((r: Record<string, unknown>) => String(r.organization_name).toLowerCase()),
     );
     const seenPhones = new Set<string>(
-      (existingRows ?? [])
-        .map((r) => r.phone_e164 as string | null)
-        .filter((p): p is string => Boolean(p)),
+      typedExistingRows
+        .map((r: Record<string, unknown>) => r.phone_e164 as string | null)
+        .filter((p: string | null): p is string => Boolean(p)),
     );
 
     const imported: ReturnType<typeof mapSanitizedDelegate>[] = [];

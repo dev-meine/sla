@@ -100,10 +100,21 @@ function jsonResponse(
 }
 
 function getRequestMetadata(req: Request): { ipAddress: string | null; userAgent: string | null } {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const ipAddress = forwarded
-    ? forwarded.split(",")[0]?.trim().slice(0, 64) ?? null
-    : req.headers.get("cf-connecting-ip")?.slice(0, 64) ?? null;
+  let forwardedRightmost: string | null = null;
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (hops.length > 0) {
+      forwardedRightmost = hops[hops.length - 1];
+    }
+  }
+  const rawIp = cfIp || realIp || forwardedRightmost || null;
+  const ipAddress = rawIp ? rawIp.slice(0, 64) : null;
   const userAgent = req.headers.get("user-agent")?.slice(0, 256) ?? null;
   return { ipAddress, userAgent };
 }
@@ -450,14 +461,14 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load elections." }, cors.headers);
     }
 
-    const elections = (electionsRes.data ?? []).map((e) =>
-      normalizeElectionRecord(e as Record<string, unknown>)
+    const elections = ((electionsRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (e: Record<string, unknown>) => normalizeElectionRecord(e),
     );
-    const officers = officersRes.data ?? [];
+    const officers = (officersRes.data ?? []) as Array<Record<string, unknown>>;
 
     let activeElection = elections[0] ?? null;
     if (requestedElectionId) {
-      const matched = elections.find((e) => e.id === requestedElectionId) ?? null;
+      const matched = elections.find((e: Record<string, unknown>) => e.id === requestedElectionId) ?? null;
       if (!matched) {
         return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
       }
@@ -562,8 +573,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load committee workspace." }, cors.headers);
     }
 
-    const raceRows = racesRes.data ?? [];
-    const raceIds = raceRows.map((r) => r.id as string);
+    const raceRows = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+    const raceIds = raceRows.map((r: Record<string, unknown>) => r.id as string);
     const rawDelegates = (delegatesRes.data ?? []) as RawDelegateRow[];
     const delegateIds = rawDelegates.map((d) => d.id);
 
@@ -589,10 +600,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(500, { ok: false, error: "Failed to load candidate or approval records." }, cors.headers);
     }
 
-    const candidateRows = candidatesRes.data ?? [];
+    const candidateRows = (candidatesRes.data ?? []) as Array<Record<string, unknown>>;
     const approvalRows = (approvalsRes.data ?? []) as RawApprovalRow[];
-    const actionRows = actionsRes.data ?? [];
-    const summaryRows = summariesRes.data ?? [];
+    const actionRows = (actionsRes.data ?? []) as Array<Record<string, unknown>>;
+    const summaryRows = (summariesRes.data ?? []) as Array<Record<string, unknown>>;
 
     const actorIdSet = new Set<string>();
     for (const a of approvalRows) {
@@ -651,7 +662,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const raceMetaMap = new Map<string, { position_title: string; display_order: number }>();
-    const races = raceRows.map((r) => {
+    const races = raceRows.map((r: Record<string, unknown>) => {
       raceMetaMap.set(r.id as string, {
         position_title: r.position_title as string,
         display_order: r.display_order as number,
@@ -662,7 +673,9 @@ Deno.serve(async (req: Request) => {
       };
     });
 
-    const votedDelegateIds = (turnoutRes.data ?? []).map((t) => t.delegate_id as string);
+    const votedDelegateIds = ((turnoutRes.data ?? []) as Array<Record<string, unknown>>).map(
+      (t: Record<string, unknown>) => t.delegate_id as string,
+    );
     const votedSet = new Set<string>(votedDelegateIds);
 
     const delegates = rawDelegates.map((row) => {
@@ -719,7 +732,7 @@ Deno.serve(async (req: Request) => {
       };
     });
 
-    const actions = actionRows.map((act) => {
+    const actions = actionRows.map((act: Record<string, unknown>) => {
       const proposer = act.proposed_by ? profileMap.get(act.proposed_by as string) : null;
       const confirmer = act.confirmed_by ? profileMap.get(act.confirmed_by as string) : null;
       const canceller = act.cancelled_by ? profileMap.get(act.cancelled_by as string) : null;
@@ -736,7 +749,7 @@ Deno.serve(async (req: Request) => {
       };
     });
 
-    const roundSummaries = summaryRows.map((s) => ({
+    const roundSummaries = summaryRows.map((s: Record<string, unknown>) => ({
       ...s,
       certified_by_1_name: profileMap.get(s.certified_by_1 as string)?.full_name ?? null,
       certified_by_2_name: profileMap.get(s.certified_by_2 as string)?.full_name ?? null,
@@ -748,8 +761,8 @@ Deno.serve(async (req: Request) => {
         : null,
     }));
 
-    const results = (resultsRes.data ?? [])
-      .map((res) => {
+    const results = ((resultsRes.data ?? []) as Array<Record<string, unknown>>)
+      .map((res: Record<string, unknown>) => {
         const meta = raceMetaMap.get(res.race_id as string);
         const tallies = Array.isArray(res.candidate_tallies)
           ? res.candidate_tallies.map((t: Record<string, unknown>) => {
@@ -769,7 +782,7 @@ Deno.serve(async (req: Request) => {
           display_order: meta?.display_order ?? 999,
         };
       })
-      .sort((a, b) => {
+      .sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
         if (a.round_number !== b.round_number) {
           return (a.round_number as number) - (b.round_number as number);
         }
@@ -1167,14 +1180,21 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const typedRaceList = raceList as Array<Record<string, unknown>>;
       const { data: activeCands } = await supabaseAdmin
         .from("election_candidates")
         .select("race_id")
-        .in("race_id", raceList.map((r) => r.id as string))
+        .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
         .eq("is_active", true);
 
-      const racesWithCand = new Set((activeCands ?? []).map((c) => c.race_id as string));
-      const emptyRace = raceList.find((r) => !racesWithCand.has(r.id as string));
+      const racesWithCand = new Set(
+        ((activeCands ?? []) as Array<Record<string, unknown>>).map(
+          (c: Record<string, unknown>) => c.race_id as string,
+        ),
+      );
+      const emptyRace = typedRaceList.find(
+        (r: Record<string, unknown>) => !racesWithCand.has(r.id as string),
+      );
       if (emptyRace) {
         return jsonResponse(
           409,
@@ -1220,10 +1240,11 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(500, { ok: false, error: "Failed to snapshot accredited voter roll." }, cors.headers);
       }
 
-      const allDels = delegatesRes.data ?? [];
-      const approvedCount = allDels.filter((d) => d.kyc_status === "approved").length;
+      const allDels = (delegatesRes.data ?? []) as Array<Record<string, unknown>>;
+      const approvedCount = allDels.filter((d: Record<string, unknown>) => d.kyc_status === "approved").length;
       const pendingReviewCount = allDels.filter(
-        (d) => d.kyc_status === "submitted" || d.kyc_status === "partially_approved",
+        (d: Record<string, unknown>) =>
+          d.kyc_status === "submitted" || d.kyc_status === "partially_approved",
       ).length;
       const unverifiedCount = allDels.length - approvedCount;
 
@@ -1269,14 +1290,21 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(409, { ok: false, error: "No election positions are configured." }, cors.headers);
       }
 
+      const typedRaceList = raceList as Array<Record<string, unknown>>;
       const { data: activeCands } = await supabaseAdmin
         .from("election_candidates")
         .select("race_id")
-        .in("race_id", raceList.map((r) => r.id as string))
+        .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
         .eq("is_active", true);
 
-      const racesWithCand = new Set((activeCands ?? []).map((c) => c.race_id as string));
-      const emptyRace = raceList.find((r) => !racesWithCand.has(r.id as string));
+      const racesWithCand = new Set(
+        ((activeCands ?? []) as Array<Record<string, unknown>>).map(
+          (c: Record<string, unknown>) => c.race_id as string,
+        ),
+      );
+      const emptyRace = typedRaceList.find(
+        (r: Record<string, unknown>) => !racesWithCand.has(r.id as string),
+      );
       if (emptyRace) {
         return jsonResponse(
           409,
@@ -1586,6 +1614,31 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // Re-verify the proposing officer is still an active Electoral Officer with rotated password
+    const { data: proposerProfile, error: proposerErr } = await supabaseAdmin
+      .from("profiles")
+      .select("id, role, is_active, must_change_password")
+      .eq("id", actionRow.proposed_by as string)
+      .maybeSingle();
+
+    if (
+      proposerErr ||
+      !proposerProfile ||
+      proposerProfile.role !== "electoral_officer" ||
+      !proposerProfile.is_active ||
+      proposerProfile.must_change_password
+    ) {
+      return jsonResponse(
+        409,
+        {
+          ok: false,
+          error:
+            "The officer who proposed this action is no longer an active Electoral Officer. Cancel this proposal and create a fresh proposal.",
+        },
+        cors.headers,
+      );
+    }
+
     const { data: election, error: electionErr } = await supabaseAdmin
       .from("elections")
       .select("*")
@@ -1608,20 +1661,103 @@ Deno.serve(async (req: Request) => {
     let certification: Record<string, unknown> | null = null;
     let purgedFilesCount: number | undefined = undefined;
     let shouldSupersedeOthers = true;
+    let claimedAction: Record<string, unknown> | null = null;
+
+    // Atomically claim the pending proposal BEFORE executing mutations so two concurrent officers
+    // can never double-execute an action (e.g. extend_voting_window or purge_kyc).
+    const claimPendingAction = async (): Promise<
+      { ok: true; row: Record<string, unknown> } | { ok: false; response: Response }
+    > => {
+      const { data: claimed, error: claimErr } = await supabaseAdmin
+        .from("election_committee_actions")
+        .update({
+          status: "executed",
+          confirmed_by: callerProfile.id,
+          confirmed_at: nowIso,
+        })
+        .eq("id", actionId)
+        .eq("election_id", electionId)
+        .eq("status", "pending")
+        .select("*")
+        .maybeSingle();
+
+      if (claimErr) {
+        console.error("Failed claiming committee proposal:", claimErr.message);
+        return {
+          ok: false,
+          response: jsonResponse(
+            500,
+            { ok: false, error: "Unable to record committee confirmation. Please try again." },
+            cors.headers,
+          ),
+        };
+      }
+      if (!claimed) {
+        return {
+          ok: false,
+          response: jsonResponse(
+            409,
+            { ok: false, error: "This proposal was already confirmed, cancelled, or superseded by another officer." },
+            cors.headers,
+          ),
+        };
+      }
+      claimedAction = claimed as Record<string, unknown>;
+      return { ok: true, row: claimedAction };
+    };
+
+    const revertClaimedAction = async (): Promise<void> => {
+      if (!claimedAction) return;
+      const { error: revertErr } = await supabaseAdmin
+        .from("election_committee_actions")
+        .update({
+          status: "pending",
+          confirmed_by: null,
+          confirmed_at: null,
+        })
+        .eq("id", actionId)
+        .eq("status", "executed")
+        .eq("confirmed_by", callerProfile.id);
+
+      if (revertErr) {
+        // Fallback if another pending proposal raced in while reverting
+        await supabaseAdmin
+          .from("election_committee_actions")
+          .update({
+            status: "superseded",
+            confirmed_by: null,
+            confirmed_at: null,
+          })
+          .eq("id", actionId)
+          .eq("status", "executed")
+          .eq("confirmed_by", callerProfile.id);
+      }
+      claimedAction = null;
+    };
 
     if (actionType === "open_registration") {
       if (electionStatus !== "draft") {
         return jsonResponse(409, { ok: false, error: "Election is no longer in draft status." }, cors.headers);
       }
 
-      const { count: activeOfficerCount } = await supabaseAdmin
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "electoral_officer")
-        .eq("is_active", true)
-        .eq("must_change_password", false);
+      const [officersCountRes, racesRes, delegatesCountRes] = await Promise.all([
+        supabaseAdmin
+          .from("profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("role", "electoral_officer")
+          .eq("is_active", true)
+          .eq("must_change_password", false),
+        supabaseAdmin
+          .from("election_races")
+          .select("id, position_title")
+          .eq("election_id", electionId),
+        supabaseAdmin
+          .from("election_delegates")
+          .select("id", { count: "exact", head: true })
+          .eq("election_id", electionId),
+      ]);
 
-      if ((activeOfficerCount ?? 0) < 2) {
+      if ((officersCountRes.count ?? 0) < 2) {
         return jsonResponse(
           409,
           { ok: false, error: "At least 2 active Electoral Officers are required to open registration." },
@@ -1629,20 +1765,23 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { data: raceList } = await supabaseAdmin
-        .from("election_races")
-        .select("id, position_title")
-        .eq("election_id", electionId);
-      if (!raceList || raceList.length < 1) {
+      const typedRaceList = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+      if (typedRaceList.length < 1) {
         return jsonResponse(409, { ok: false, error: "At least one position must be configured." }, cors.headers);
       }
       const { data: activeCands } = await supabaseAdmin
         .from("election_candidates")
         .select("race_id")
-        .in("race_id", raceList.map((r) => r.id as string))
+        .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
         .eq("is_active", true);
-      const racesWithCand = new Set((activeCands ?? []).map((c) => c.race_id as string));
-      const emptyRace = raceList.find((r) => !racesWithCand.has(r.id as string));
+      const racesWithCand = new Set(
+        ((activeCands ?? []) as Array<Record<string, unknown>>).map(
+          (c: Record<string, unknown>) => c.race_id as string,
+        ),
+      );
+      const emptyRace = typedRaceList.find(
+        (r: Record<string, unknown>) => !racesWithCand.has(r.id as string),
+      );
       if (emptyRace) {
         return jsonResponse(
           409,
@@ -1650,6 +1789,17 @@ Deno.serve(async (req: Request) => {
           cors.headers,
         );
       }
+
+      if ((delegatesCountRes.count ?? 0) < 1) {
+        return jsonResponse(
+          409,
+          { ok: false, error: "Add at least one eligible delegate before opening registration." },
+          cors.headers,
+        );
+      }
+
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
 
       const { data: updatedElection, error: updErr } = await supabaseAdmin
         .from("elections")
@@ -1660,6 +1810,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (updErr || !updatedElection) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: "Could not transition election to registration_open." }, cors.headers);
       }
     } else if (actionType === "freeze_roll") {
@@ -1704,6 +1855,9 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
+
       const { data: updatedElection, error: updErr } = await supabaseAdmin
         .from("elections")
         .update({
@@ -1717,6 +1871,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (updErr || !updatedElection) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: "Could not freeze voter roll due to concurrent state change." }, cors.headers);
       }
     } else if (actionType === "open_voting") {
@@ -1743,14 +1898,15 @@ Deno.serve(async (req: Request) => {
         .eq("election_id", electionId)
         .order("display_order", { ascending: true });
 
-      if (racesErr || !raceList || raceList.length < 1) {
+      const typedRaceList = (raceList ?? []) as Array<Record<string, unknown>>;
+      if (racesErr || typedRaceList.length < 1) {
         return jsonResponse(409, { ok: false, error: "No election positions are configured." }, cors.headers);
       }
 
       const { data: activeCands, error: candsErr } = await supabaseAdmin
         .from("election_candidates")
         .select("id, race_id")
-        .in("race_id", raceList.map((r) => r.id as string))
+        .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
         .eq("is_active", true);
 
       if (candsErr) {
@@ -1758,7 +1914,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const countByRace = new Map<string, number>();
-      for (const c of activeCands ?? []) {
+      for (const c of (activeCands ?? []) as Array<Record<string, unknown>>) {
         const rid = c.race_id as string;
         countByRace.set(rid, (countByRace.get(rid) ?? 0) + 1);
       }
@@ -1769,9 +1925,10 @@ Deno.serve(async (req: Request) => {
         race_id: string;
         ballot_mode: "unopposed" | "contested";
         eligible_candidate_ids: null;
+        seats_to_fill: null;
       }> = [];
 
-      for (const r of raceList) {
+      for (const r of typedRaceList) {
         const activeCount = countByRace.get(r.id as string) ?? 0;
         if (activeCount < 1) {
           return jsonResponse(
@@ -1786,14 +1943,19 @@ Deno.serve(async (req: Request) => {
           race_id: r.id as string,
           ballot_mode: activeCount === 1 ? "unopposed" : "contested",
           eligible_candidate_ids: null,
+          seats_to_fill: null,
         });
       }
+
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
 
       const { error: rrErr } = await supabaseAdmin
         .from("election_round_races")
         .upsert(roundRaceRows, { onConflict: "election_id,round_number,race_id" });
 
       if (rrErr) {
+        await revertClaimedAction();
         console.error("Failed populating election_round_races:", rrErr.message);
         return jsonResponse(500, { ok: false, error: "Failed to initialize round ballot positions." }, cors.headers);
       }
@@ -1811,6 +1973,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (updErr || !updatedElection) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: "Could not open voting due to concurrent state change." }, cors.headers);
       }
     } else if (actionType === "extend_voting_window") {
@@ -1827,6 +1990,25 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      if (election.voting_ends_at) {
+        const prevMs = new Date(election.voting_ends_at as string).getTime();
+        const nextMs = new Date(parsedEnd.iso).getTime();
+        if (!Number.isNaN(prevMs) && nextMs <= prevMs) {
+          return jsonResponse(
+            409,
+            {
+              ok: false,
+              error:
+                "The proposed voting end time is no longer later than the current closing deadline. Cancel and propose a later time.",
+            },
+            cors.headers,
+          );
+        }
+      }
+
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
+
       const { data: updatedElection, error: updErr } = await supabaseAdmin
         .from("elections")
         .update({ voting_ends_at: parsedEnd.iso })
@@ -1836,6 +2018,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (updErr || !updatedElection) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: "Could not extend voting window." }, cors.headers);
       }
     } else if (actionType === "close_voting") {
@@ -1843,17 +2026,24 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(409, { ok: false, error: "Voting is not currently open." }, cors.headers);
       }
 
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
+
       const { error: closeErr } = await supabaseAdmin.rpc("rpc_close_election_voting", {
         p_election_id: electionId,
       });
 
       if (closeErr) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: closeErr.message || "Failed to close voting." }, cors.headers);
       }
     } else if (actionType === "unseal_and_certify") {
       if (electionStatus !== "voting_closed") {
         return jsonResponse(409, { ok: false, error: "Voting must be closed before unsealing and certifying." }, cors.headers);
       }
+
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
 
       const { data: certData, error: certErr } = await supabaseAdmin.rpc(
         "rpc_unseal_and_certify_round",
@@ -1865,6 +2055,7 @@ Deno.serve(async (req: Request) => {
       );
 
       if (certErr || !certData || typeof certData !== "object") {
+        await revertClaimedAction();
         console.error("Unseal & certify RPC error:", certErr?.message);
         return jsonResponse(
           409,
@@ -1884,6 +2075,9 @@ Deno.serve(async (req: Request) => {
           ? Number(payload.round_number)
           : currentRound;
 
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
+
       const { data: pubRow, error: pubErr } = await supabaseAdmin
         .from("election_round_summaries")
         .update({
@@ -1898,6 +2092,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (pubErr || !pubRow) {
+        await revertClaimedAction();
         return jsonResponse(
           409,
           { ok: false, error: `Official results for Round ${targetRound} are already published or not certified.` },
@@ -1938,7 +2133,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: tiedResults, error: tiedErr } = await supabaseAdmin
         .from("election_results")
-        .select("race_id, tied_candidate_ids")
+        .select("race_id, seats_to_fill, winner_candidate_ids, tied_candidate_ids")
         .eq("election_id", electionId)
         .eq("round_number", currentRound)
         .eq("outcome", "tied");
@@ -1947,9 +2142,21 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(500, { ok: false, error: "Failed verifying tied positions for runoff." }, cors.headers);
       }
 
-      const tiedMap = new Map<string, string[]>();
+      const tiedMap = new Map<
+        string,
+        { tiedCandidateIds: string[]; remainingSeats: number }
+      >();
       for (const r of (tiedResults ?? []) as Array<Record<string, unknown>>) {
-        tiedMap.set(r.race_id as string, (r.tied_candidate_ids as string[]) ?? []);
+        const tiedIds = Array.isArray(r.tied_candidate_ids) ? (r.tied_candidate_ids as string[]) : [];
+        const prevWinnersCount = Array.isArray(r.winner_candidate_ids)
+          ? (r.winner_candidate_ids as string[]).length
+          : 0;
+        const prevSeats = Number(r.seats_to_fill ?? 1);
+        const remainingSeats = Math.max(1, Math.min(10, prevSeats - prevWinnersCount));
+        tiedMap.set(r.race_id as string, {
+          tiedCandidateIds: tiedIds,
+          remainingSeats,
+        });
       }
 
       const nextRound = currentRound + 1;
@@ -1959,11 +2166,12 @@ Deno.serve(async (req: Request) => {
         race_id: string;
         ballot_mode: "unopposed" | "contested";
         eligible_candidate_ids: string[];
+        seats_to_fill: number;
       }> = [];
 
       for (const rid of raceIds) {
-        const tiedCands = tiedMap.get(rid);
-        if (!tiedCands || tiedCands.length < 1) {
+        const tiedInfo = tiedMap.get(rid);
+        if (!tiedInfo || tiedInfo.tiedCandidateIds.length < 1) {
           return jsonResponse(
             409,
             { ok: false, error: "One or more positions in this runoff proposal are not certified ties." },
@@ -1974,16 +2182,21 @@ Deno.serve(async (req: Request) => {
           election_id: electionId,
           round_number: nextRound,
           race_id: rid,
-          ballot_mode: tiedCands.length === 1 ? "unopposed" : "contested",
-          eligible_candidate_ids: tiedCands,
+          ballot_mode: tiedInfo.tiedCandidateIds.length === 1 ? "unopposed" : "contested",
+          eligible_candidate_ids: tiedInfo.tiedCandidateIds,
+          seats_to_fill: tiedInfo.remainingSeats,
         });
       }
+
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
 
       const { error: rrErr } = await supabaseAdmin
         .from("election_round_races")
         .upsert(runoffRows, { onConflict: "election_id,round_number,race_id" });
 
       if (rrErr) {
+        await revertClaimedAction();
         console.error("Failed populating runoff round races:", rrErr.message);
         return jsonResponse(500, { ok: false, error: "Failed to configure runoff positions." }, cors.headers);
       }
@@ -2003,6 +2216,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (updErr || !updatedElection) {
+        await revertClaimedAction();
         return jsonResponse(409, { ok: false, error: "Could not open runoff due to concurrent state change." }, cors.headers);
       }
     } else if (actionType === "purge_kyc") {
@@ -2013,6 +2227,9 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(409, { ok: false, error: "KYC photos have already been purged." }, cors.headers);
       }
 
+      const claim = await claimPendingAction();
+      if (!claim.ok) return claim.response;
+
       const [listedPaths, delegatePathsRes] = await Promise.all([
         listAllStorageFilePaths(supabaseAdmin, "election-kyc", electionId),
         supabaseAdmin
@@ -2022,7 +2239,7 @@ Deno.serve(async (req: Request) => {
       ]);
 
       const pathSet = new Set<string>(listedPaths);
-      for (const d of delegatePathsRes.data ?? []) {
+      for (const d of (delegatePathsRes.data ?? []) as Array<Record<string, unknown>>) {
         if (typeof d.id_document_path === "string" && d.id_document_path.startsWith(`${electionId}/`)) {
           pathSet.add(d.id_document_path);
         }
@@ -2039,6 +2256,7 @@ Deno.serve(async (req: Request) => {
           .from("election-kyc")
           .remove(chunk);
         if (remErr) {
+          await revertClaimedAction();
           console.error("Storage KYC purge chunk error:", remErr.message);
           return jsonResponse(
             500,
@@ -2055,39 +2273,36 @@ Deno.serve(async (req: Request) => {
         .eq("election_id", electionId);
 
       if (clearDelErr) {
+        await revertClaimedAction();
         console.error("Failed clearing delegate KYC paths:", clearDelErr.message);
         return jsonResponse(500, { ok: false, error: "KYC files removed, but delegate path cleanup failed." }, cors.headers);
       }
 
-      const { error: purgeMarkErr } = await supabaseAdmin
+      const { data: markedElection, error: purgeMarkErr } = await supabaseAdmin
         .from("elections")
         .update({ kyc_purged_at: nowIso })
-        .eq("id", electionId);
+        .eq("id", electionId)
+        .eq("status", "certified")
+        .is("kyc_purged_at", null)
+        .select("id")
+        .maybeSingle();
 
-      if (purgeMarkErr) {
-        console.error("Failed marking kyc_purged_at:", purgeMarkErr.message);
-        return jsonResponse(500, { ok: false, error: "KYC files removed, but timestamp update failed." }, cors.headers);
+      if (purgeMarkErr || !markedElection) {
+        await revertClaimedAction();
+        console.error("Failed marking kyc_purged_at:", purgeMarkErr?.message);
+        return jsonResponse(
+          409,
+          { ok: false, error: "KYC purge was already recorded or election state changed concurrently." },
+          cors.headers,
+        );
       }
 
       purgedFilesCount = removedCount;
       shouldSupersedeOthers = false;
     }
 
-    // Mark confirmed action as executed
-    const { data: executedAction, error: markErr } = await supabaseAdmin
-      .from("election_committee_actions")
-      .update({
-        status: "executed",
-        confirmed_by: callerProfile.id,
-        confirmed_at: nowIso,
-      })
-      .eq("id", actionId)
-      .eq("status", "pending")
-      .select("*")
-      .single();
-
-    if (markErr || !executedAction) {
-      console.error("Failed finalizing committee action status:", markErr?.message);
+    if (!claimedAction) {
+      return jsonResponse(500, { ok: false, error: "Committee action could not be finalized." }, cors.headers);
     }
 
     if (shouldSupersedeOthers) {
@@ -2119,15 +2334,7 @@ Deno.serve(async (req: Request) => {
       .eq("id", electionId)
       .single();
 
-    const enrichedAction = await enrichCommitteeAction(
-      supabaseAdmin,
-      (executedAction ?? {
-        ...actionRow,
-        status: "executed",
-        confirmed_by: callerProfile.id,
-        confirmed_at: nowIso,
-      }) as Record<string, unknown>,
-    );
+    const enrichedAction = await enrichCommitteeAction(supabaseAdmin, claimedAction);
 
     return jsonResponse(
       200,

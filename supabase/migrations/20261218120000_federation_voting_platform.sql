@@ -387,9 +387,21 @@ CREATE TABLE IF NOT EXISTS public.election_round_races (
   race_id uuid NOT NULL REFERENCES public.election_races(id) ON DELETE CASCADE,
   ballot_mode text NOT NULL CHECK (ballot_mode IN ('unopposed', 'contested')),
   eligible_candidate_ids uuid[],
+  seats_to_fill integer CHECK (seats_to_fill IS NULL OR (seats_to_fill >= 1 AND seats_to_fill <= 10)),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT election_round_races_unique UNIQUE (election_id, round_number, race_id)
 );
+
+-- Idempotent additive column guard for existing deployments
+ALTER TABLE public.election_round_races
+  ADD COLUMN IF NOT EXISTS seats_to_fill integer;
+
+ALTER TABLE public.election_round_races
+  DROP CONSTRAINT IF EXISTS election_round_races_seats_to_fill_check;
+
+ALTER TABLE public.election_round_races
+  ADD CONSTRAINT election_round_races_seats_to_fill_check
+  CHECK (seats_to_fill IS NULL OR (seats_to_fill >= 1 AND seats_to_fill <= 10));
 
 CREATE INDEX IF NOT EXISTS idx_election_round_races_race_id
   ON public.election_round_races(race_id);
@@ -1036,7 +1048,7 @@ BEGIN
       rr.ballot_mode,
       rr.eligible_candidate_ids,
       r.position_title,
-      r.seats_to_fill,
+      COALESCE(rr.seats_to_fill, r.seats_to_fill) AS seats_to_fill,
       r.allow_abstain
     FROM public.election_round_races rr
     JOIN public.election_races r ON r.id = rr.race_id
@@ -1384,7 +1396,7 @@ BEGIN
       rr.ballot_mode,
       rr.eligible_candidate_ids,
       r.position_title,
-      r.seats_to_fill
+      COALESCE(rr.seats_to_fill, r.seats_to_fill) AS seats_to_fill
     FROM public.election_round_races rr
     JOIN public.election_races r ON r.id = rr.race_id
     WHERE rr.election_id = p_election_id
@@ -1937,6 +1949,98 @@ $$;
 REVOKE ALL ON FUNCTION app_private.reset_rate_limit(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.reset_rate_limit(text) TO service_role;
 
+-- Atomic per-delegate authentication failure counter & lockout transition (prevents race under-counting)
+CREATE OR REPLACE FUNCTION app_private.record_delegate_auth_failure(
+  p_delegate_id uuid,
+  p_cooldown_threshold integer DEFAULT 5,
+  p_cooldown_seconds integer DEFAULT 900,
+  p_lock_threshold integer DEFAULT 10
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_now timestamptz := now();
+  v_attempts integer;
+  v_locked_until timestamptz;
+  v_perm_locked boolean;
+  v_cooldown_triggered boolean := false;
+BEGIN
+  SELECT
+    d.failed_login_attempts,
+    d.locked_until,
+    d.is_permanently_locked
+  INTO v_attempts, v_locked_until, v_perm_locked
+  FROM public.election_delegates d
+  WHERE d.id = p_delegate_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'found', false,
+      'failed_login_attempts', 0,
+      'cooldown_triggered', false,
+      'is_permanently_locked', false,
+      'locked_until', NULL,
+      'retry_after_seconds', 0
+    );
+  END IF;
+
+  IF v_perm_locked THEN
+    RETURN jsonb_build_object(
+      'found', true,
+      'failed_login_attempts', v_attempts,
+      'cooldown_triggered', false,
+      'is_permanently_locked', true,
+      'locked_until', NULL,
+      'retry_after_seconds', 0
+    );
+  END IF;
+
+  v_attempts := v_attempts + 1;
+
+  IF v_attempts >= p_lock_threshold THEN
+    v_perm_locked := true;
+    v_locked_until := NULL;
+  ELSIF p_cooldown_threshold > 0
+        AND v_attempts >= p_cooldown_threshold
+        AND (v_attempts % p_cooldown_threshold) = 0 THEN
+    v_cooldown_triggered := true;
+    v_locked_until := v_now + make_interval(secs => GREATEST(1, p_cooldown_seconds));
+  ELSE
+    v_locked_until := CASE
+      WHEN v_locked_until IS NOT NULL AND v_locked_until > v_now THEN v_locked_until
+      ELSE NULL
+    END;
+  END IF;
+
+  UPDATE public.election_delegates
+  SET failed_login_attempts = v_attempts,
+      locked_until = v_locked_until,
+      is_permanently_locked = v_perm_locked,
+      updated_at = v_now
+  WHERE id = p_delegate_id;
+
+  RETURN jsonb_build_object(
+    'found', true,
+    'failed_login_attempts', v_attempts,
+    'cooldown_triggered', v_cooldown_triggered,
+    'is_permanently_locked', v_perm_locked,
+    'locked_until', v_locked_until,
+    'retry_after_seconds', CASE
+      WHEN v_locked_until IS NOT NULL AND v_locked_until > v_now
+        THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (v_locked_until - v_now)))::integer)
+      ELSE 0
+    END
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION app_private.record_delegate_auth_failure(uuid, integer, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.record_delegate_auth_failure(uuid, integer, integer, integer) TO service_role;
+
 -- 5.7 Thin `service_role`-only `public.rpc_*` dispatchers for PostgREST / Edge Function invocation
 -- (app_private stays completely unexposed to PostgREST; anon & authenticated have zero EXECUTE privilege)
 CREATE OR REPLACE FUNCTION public.rpc_compute_approved_roll_hash(p_election_id uuid)
@@ -2105,6 +2209,24 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.rpc_reset_rate_limit(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_reset_rate_limit(text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.rpc_record_delegate_auth_failure(
+  p_delegate_id uuid,
+  p_cooldown_threshold integer DEFAULT 5,
+  p_cooldown_seconds integer DEFAULT 900,
+  p_lock_threshold integer DEFAULT 10
+)
+RETURNS jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT app_private.record_delegate_auth_failure(
+    p_delegate_id, p_cooldown_threshold, p_cooldown_seconds, p_lock_threshold
+  );
+$$;
+REVOKE ALL ON FUNCTION public.rpc_record_delegate_auth_failure(uuid, integer, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_record_delegate_auth_failure(uuid, integer, integer, integer) TO service_role;
 
 -- ============================================================================
 -- 6. Idempotent 2026 Sierra Leone Aquatics Elective General Assembly Seed
