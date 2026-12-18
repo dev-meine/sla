@@ -49,7 +49,7 @@ import {
 type ConsoleTabId = 'controls' | 'setup' | 'roster' | 'codes' | 'kyc' | 'results' | 'audit';
 
 const AdminElections: React.FC = () => {
-  const { isSuperAdmin, isElectoralOfficer, canManageElectionCodes } = useAdminAuth();
+  const { profile, isSuperAdmin, isElectoralOfficer, canManageElectionCodes } = useAdminAuth();
 
   const [workspace, setWorkspace] = useState<ElectionConsoleWorkspace | null>(null);
   const [requestedElectionId, setRequestedElectionId] = useState<string | undefined>(undefined);
@@ -96,7 +96,8 @@ const AdminElections: React.FC = () => {
           isSuperAdmin && !isElectoralOfficer
             ? normalizeAdminWorkspace(
                 await getElectionAdminWorkspace(targetElectionId),
-                canManageElectionCodes
+                canManageElectionCodes,
+                profile?.id ?? null
               )
             : normalizeCommitteeWorkspace(await getCommitteeWorkspace(targetElectionId));
 
@@ -112,7 +113,7 @@ const AdminElections: React.FC = () => {
         setIsRefreshing(false);
       }
     },
-    [isSuperAdmin, isElectoralOfficer, canManageElectionCodes]
+    [isSuperAdmin, isElectoralOfficer, canManageElectionCodes, profile?.id]
   );
 
   useEffect(() => {
@@ -336,7 +337,7 @@ const AdminElections: React.FC = () => {
                 </AdminBadge>
               ) : effectiveCanManageCodes ? (
                 <AdminBadge variant="warning" size="sm">
-                  Super Admin · Sole Code Issuer
+                  Super Admin · Electoral Committee
                 </AdminBadge>
               ) : (
                 <AdminBadge variant="info" size="sm">

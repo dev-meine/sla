@@ -398,7 +398,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: callerProfile, error: callerProfileError } = await supabaseAdmin
     .from("profiles")
-    .select("id, email, full_name, role, permissions, is_active, must_change_password")
+    .select("id, email, full_name, role, permissions, is_active, must_change_password, can_manage_election_codes")
     .eq("id", callerUser.id)
     .maybeSingle();
 
@@ -420,6 +420,8 @@ Deno.serve(async (req: Request) => {
 
   const isElectoralOfficer = callerProfile.role === "electoral_officer";
   const isSuperAdmin = callerProfile.role === "super_admin";
+  const isAuthorizedSuperAdmin = isSuperAdmin && callerProfile.can_manage_election_codes === true;
+  const isCommitteeAuthorized = isElectoralOfficer || isAuthorizedSuperAdmin;
 
   if (!isElectoralOfficer && !isSuperAdmin) {
     return jsonResponse(
@@ -499,8 +501,8 @@ Deno.serve(async (req: Request) => {
               quorumMet: false,
               votedDelegateIds: [],
             },
-            currentOfficerId: isElectoralOfficer ? callerProfile.id : null,
-            isElectoralOfficer,
+            currentOfficerId: isCommitteeAuthorized ? callerProfile.id : null,
+            isElectoralOfficer: isCommitteeAuthorized,
             serverTime: new Date().toISOString(),
           },
         },
@@ -696,10 +698,10 @@ Deno.serve(async (req: Request) => {
             })
         : [];
 
-      const approvedByCurrentOfficer = isElectoralOfficer
+      const approvedByCurrentOfficer = isCommitteeAuthorized
         ? activeApprovals.some((a) => a.officer_id === callerProfile.id)
         : false;
-      const needsCurrentOfficerReview = isElectoralOfficer &&
+      const needsCurrentOfficerReview = isCommitteeAuthorized &&
         (row.kyc_status === "submitted" || row.kyc_status === "partially_approved") &&
         !approvedByCurrentOfficer;
 
@@ -818,8 +820,8 @@ Deno.serve(async (req: Request) => {
             quorumMet,
             votedDelegateIds,
           },
-          currentOfficerId: isElectoralOfficer ? callerProfile.id : null,
-          isElectoralOfficer,
+          currentOfficerId: isCommitteeAuthorized ? callerProfile.id : null,
+          isElectoralOfficer: isCommitteeAuthorized,
           serverTime: new Date().toISOString(),
         },
       },
@@ -878,15 +880,15 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
-  // ALL ACTIONS BELOW ARE STRICTLY ELECTORAL OFFICER ONLY (403 for super_admin!)
+  // ALL ACTIONS BELOW REQUIRE ELECTORAL OFFICER OR AUTHORIZED SOLE ISSUER ADMIN
   // ==========================================================================
-  if (!isElectoralOfficer) {
+  if (!isCommitteeAuthorized) {
     return jsonResponse(
       403,
       {
         ok: false,
         error:
-          "Forbidden: KYC document inspection, accreditation reviews, and 2-of-3 governance transitions are restricted strictly to Electoral Officers.",
+          "Forbidden: KYC document inspection, accreditation reviews, and committee transitions are restricted to authorized Electoral Committee members.",
       },
       cors.headers,
     );
@@ -907,6 +909,142 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(
       429,
       { ok: false, error: "Too many committee actions in a short period. Please wait a minute." },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 2B. DIRECT OPEN REGISTRATION (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "open_registration_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct registration opening is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: election, error: electionErr } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .maybeSingle();
+
+    if (electionErr || !election) {
+      return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
+    }
+
+    if (election.status !== "draft") {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Registration can only be opened from draft status." },
+        cors.headers,
+      );
+    }
+
+    const [racesRes, delegatesCountRes] = await Promise.all([
+      supabaseAdmin
+        .from("election_races")
+        .select("id, position_title")
+        .eq("election_id", electionId),
+      supabaseAdmin
+        .from("election_delegates")
+        .select("id", { count: "exact", head: true })
+        .eq("election_id", electionId),
+    ]);
+
+    const typedRaceList = (racesRes.data ?? []) as Array<Record<string, unknown>>;
+    if (typedRaceList.length < 1) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Add at least one position before opening registration." },
+        cors.headers,
+      );
+    }
+
+    const { data: activeCands } = await supabaseAdmin
+      .from("election_candidates")
+      .select("race_id")
+      .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
+      .eq("is_active", true);
+
+    const racesWithCand = new Set(
+      ((activeCands ?? []) as Array<Record<string, unknown>>).map(
+        (c: Record<string, unknown>) => c.race_id as string,
+      ),
+    );
+    const emptyRace = typedRaceList.find(
+      (r: Record<string, unknown>) => !racesWithCand.has(r.id as string),
+    );
+    if (emptyRace) {
+      return jsonResponse(
+        409,
+        { ok: false, error: `Position "${emptyRace.position_title}" has no active candidates.` },
+        cors.headers,
+      );
+    }
+
+    if ((delegatesCountRes.count ?? 0) < 1) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Add at least one eligible delegate before opening registration." },
+        cors.headers,
+      );
+    }
+
+    const { data: updatedElection, error: updErr } = await supabaseAdmin
+      .from("elections")
+      .update({ status: "registration_open" })
+      .eq("id", electionId)
+      .eq("status", "draft")
+      .select("*")
+      .maybeSingle();
+
+    if (updErr || !updatedElection) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Could not open registration due to concurrent state change." },
+        cors.headers,
+      );
+    }
+
+    // Supersede any stale pending open_registration proposals
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .eq("action_type", "open_registration")
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "registration_opened_by_admin",
+      targetId: electionId,
+      details: {
+        race_count: typedRaceList.length,
+        delegate_count: delegatesCountRes.count ?? 0,
+      },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(updatedElection as Record<string, unknown>),
+        },
+      },
       cors.headers,
     );
   }
@@ -1145,7 +1283,7 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin
           .from("profiles")
           .select("id", { count: "exact", head: true })
-          .eq("role", "electoral_officer")
+          .or("role.eq.electoral_officer,and(role.eq.super_admin,can_manage_election_codes.eq.true)")
           .eq("is_active", true)
           .eq("must_change_password", false),
         supabaseAdmin
@@ -1165,7 +1303,7 @@ Deno.serve(async (req: Request) => {
           {
             ok: false,
             error:
-              "At least 2 active Electoral Officer accounts (who have rotated their temporary passwords) are required before opening registration.",
+              "At least 2 active authorized Electoral Committee accounts are required before proposing registration open.",
           },
           cors.headers,
         );
@@ -1614,26 +1752,28 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Re-verify the proposing officer is still an active Electoral Officer with rotated password
+    // Re-verify the proposing member is still an active authorized Electoral Committee account
     const { data: proposerProfile, error: proposerErr } = await supabaseAdmin
       .from("profiles")
-      .select("id, role, is_active, must_change_password")
+      .select("id, role, is_active, must_change_password, can_manage_election_codes")
       .eq("id", actionRow.proposed_by as string)
       .maybeSingle();
 
-    if (
-      proposerErr ||
-      !proposerProfile ||
-      proposerProfile.role !== "electoral_officer" ||
-      !proposerProfile.is_active ||
-      proposerProfile.must_change_password
-    ) {
+    const proposerAuthorized = Boolean(
+      proposerProfile &&
+        proposerProfile.is_active &&
+        !proposerProfile.must_change_password &&
+        (proposerProfile.role === "electoral_officer" ||
+          (proposerProfile.role === "super_admin" && proposerProfile.can_manage_election_codes === true)),
+    );
+
+    if (proposerErr || !proposerAuthorized) {
       return jsonResponse(
         409,
         {
           ok: false,
           error:
-            "The officer who proposed this action is no longer an active Electoral Officer. Cancel this proposal and create a fresh proposal.",
+            "The committee member who proposed this action is no longer active. Cancel this proposal and create a fresh proposal.",
         },
         cors.headers,
       );
@@ -1744,7 +1884,7 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin
           .from("profiles")
           .select("id", { count: "exact", head: true })
-          .eq("role", "electoral_officer")
+          .or("role.eq.electoral_officer,and(role.eq.super_admin,can_manage_election_codes.eq.true)")
           .eq("is_active", true)
           .eq("must_change_password", false),
         supabaseAdmin
@@ -1760,7 +1900,7 @@ Deno.serve(async (req: Request) => {
       if ((officersCountRes.count ?? 0) < 2) {
         return jsonResponse(
           409,
-          { ok: false, error: "At least 2 active Electoral Officers are required to open registration." },
+          { ok: false, error: "At least 2 active authorized Electoral Committee members are required." },
           cors.headers,
         );
       }

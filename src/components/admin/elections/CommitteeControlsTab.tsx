@@ -36,6 +36,7 @@ import {
 import {
   cancelCommitteeAction,
   confirmCommitteeAction,
+  openRegistrationDirect,
   proposeCommitteeAction,
 } from '../../../lib/electionCommitteeApi';
 import {
@@ -93,9 +94,11 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
 }) => {
   const election = workspace.activeElection;
   const isOfficer = workspace.isElectoralOfficer;
+  const canOpenDirectly = workspace.canManageElectionCodes;
   const currentOfficerId = workspace.currentOfficerId;
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [isDirectOpenModalOpen, setIsDirectOpenModalOpen] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<CommitteeActionWithActors | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CommitteeActionWithActors | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -285,6 +288,23 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
     }
   };
 
+  const handleDirectOpenRegistration = async () => {
+    setModalError(null);
+    setBusyAction('open_registration_direct');
+    try {
+      await openRegistrationDirect({ electionId: election.id });
+      setIsDirectOpenModalOpen(false);
+      onSuccess('Registration is now open. Delegates can submit ID and live selfie.');
+      await onRefresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to open registration.';
+      setModalError(msg);
+      onError(msg);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleConfirmProposal = async () => {
     if (!confirmTarget) return;
     setModalError(null);
@@ -352,17 +372,22 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   }> = [];
 
   if (election.status === 'draft') {
+    const emptyRace = workspace.races.find(
+      (r) => !r.candidates.some((c) => c.is_active)
+    );
     availableProposals.push({
       type: 'open_registration',
       title: 'Open Registration',
       tone: 'primary',
       icon: <Play size={16} />,
       disabledReason:
-        activeOfficers.length < 2
-          ? 'Requires at least 2 active Electoral Officers.'
-          : workspace.races.length < 1
-            ? 'Add at least 1 position first.'
-            : undefined,
+        workspace.races.length < 1
+          ? 'Add at least 1 position first.'
+          : emptyRace
+            ? `"${emptyRace.position_title}" needs an active candidate.`
+            : workspace.delegates.length < 1
+              ? 'Add at least 1 delegate first.'
+              : undefined,
     });
   } else if (election.status === 'registration_open') {
     availableProposals.push({
@@ -789,7 +814,8 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {availableProposals.map((item) => {
-              const alreadyPending = pendingActionTypes.has(item.type);
+              const isDirectOpenAction = item.type === 'open_registration' && canOpenDirectly;
+              const alreadyPending = !isDirectOpenAction && pendingActionTypes.has(item.type);
               const isDisabled = !isOfficer || alreadyPending || Boolean(item.disabledReason);
 
               const buttonToneClass =
@@ -834,16 +860,25 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   <button
                     type="button"
                     disabled={isDisabled}
-                    onClick={() => openProposeModal(item.type)}
+                    onClick={() => {
+                      if (isDirectOpenAction) {
+                        setModalError(null);
+                        setIsDirectOpenModalOpen(true);
+                      } else {
+                        openProposeModal(item.type);
+                      }
+                    }}
                     className={`w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold rounded-lg transition-colors shadow-xs disabled:opacity-45 disabled:cursor-not-allowed ${buttonToneClass}`}
                   >
                     {item.icon}
                     <span>
                       {!isOfficer
                         ? 'Electoral Officer Only'
-                        : alreadyPending
-                          ? 'Pending Sign-Off'
-                          : `Propose ${item.title}`}
+                        : isDirectOpenAction
+                          ? 'Open Registration'
+                          : alreadyPending
+                            ? 'Pending Sign-Off'
+                            : `Propose ${item.title}`}
                     </span>
                   </button>
                 </div>
@@ -1056,6 +1091,69 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Direct Open Registration Dialog (Authorized Admin) */}
+      <ElectionDialog
+        isOpen={isDirectOpenModalOpen}
+        onClose={() => setIsDirectOpenModalOpen(false)}
+        labelledBy="direct-open-registration-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+          <h2 id="direct-open-registration-title" className="text-base font-bold text-slate-900 font-heading">
+            Open Registration
+          </h2>
+          <button
+            type="button"
+            onClick={() => setIsDirectOpenModalOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60"
+            aria-label="Close modal"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="p-6 space-y-4">
+          {modalError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
+              <AlertCircle size={15} className="text-rose-600 flex-shrink-0 mt-0.5" />
+              <p className="text-xs font-medium text-rose-800">{modalError}</p>
+            </div>
+          )}
+
+          <p className="text-xs text-slate-700">
+            Open registration for <strong>{election.title}</strong> ({workspace.races.length} positions ·{' '}
+            {workspace.delegates.length} delegates)? Delegates will be able to sign in and upload their ID and live selfie.
+          </p>
+
+          <div className="pt-2 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsDirectOpenModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busyAction === 'open_registration_direct'}
+              onClick={() => void handleDirectOpenRegistration()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-lg shadow-xs disabled:opacity-50"
+            >
+              {busyAction === 'open_registration_direct' ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Opening...</span>
+                </>
+              ) : (
+                <>
+                  <Play size={14} />
+                  <span>Open Registration</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </ElectionDialog>
 
       {/* Propose Committee Action Dialog */}
       <ElectionDialog

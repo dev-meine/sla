@@ -753,12 +753,21 @@ export interface RegenerateAccessCodeResponse {
 
 export type ElectionCommitteeActionName =
   | 'get_committee_workspace'
+  | 'open_registration_direct'
   | 'get_kyc_signed_urls'
   | 'review_kyc'
   | 'propose_action'
   | 'confirm_action'
   | 'cancel_action'
   | 'get_audit_logs';
+
+export interface OpenRegistrationDirectPayload {
+  electionId: string;
+}
+
+export interface OpenRegistrationDirectResponse {
+  election: ElectionRecord;
+}
 
 export interface CommitteeWorkspaceResponse {
   elections: ElectionRecord[];

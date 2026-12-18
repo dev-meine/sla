@@ -11,6 +11,8 @@ import type {
   GetElectionAuditLogsPayload,
   GetKycSignedUrlsPayload,
   KycSignedUrlsResponse,
+  OpenRegistrationDirectPayload,
+  OpenRegistrationDirectResponse,
   ProposeCommitteeActionPayload,
   ReviewKycPayload,
   ReviewKycResponse,
@@ -61,6 +63,14 @@ export async function getCommitteeWorkspace(
     'get_committee_workspace',
     electionId ? { electionId } : {}
   );
+}
+
+export async function openRegistrationDirect(
+  payload: OpenRegistrationDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('open_registration_direct', {
+    ...payload,
+  });
 }
 
 export async function getKycSignedUrls(

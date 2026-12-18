@@ -28,6 +28,7 @@ const PAGE_SIZE = 30;
 
 const ACTION_FILTER_OPTIONS = [
   { value: '', label: 'All Audit Events' },
+  { value: 'registration_opened_by_admin', label: 'Registration Opened Directly' },
   { value: 'committee_action_proposed', label: 'Committee Action Proposed' },
   { value: 'committee_action_confirmed', label: 'Committee Action Confirmed (2/3)' },
   { value: 'committee_action_cancelled', label: 'Committee Action Cancelled' },

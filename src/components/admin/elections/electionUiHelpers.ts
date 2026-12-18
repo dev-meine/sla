@@ -47,26 +47,40 @@ export interface ElectionConsoleWorkspace {
 
 export function normalizeAdminWorkspace(
   res: AdminElectionWorkspaceResponse,
-  authCanManageCodes: boolean
+  authCanManageCodes: boolean,
+  currentUserId: string | null = null
 ): ElectionConsoleWorkspace {
+  const canManageCodes = Boolean(res.canManageElectionCodes && authCanManageCodes);
+  const currentOfficerId = canManageCodes && currentUserId ? currentUserId : null;
+
   return {
     elections: res.elections,
     activeElection: res.activeElection,
     races: res.races,
     roundRaces: res.roundRaces,
-    delegates: res.delegates.map((d) => ({
-      ...d,
-      approved_by_current_officer: false,
-      needs_current_officer_review: false,
-    })),
+    delegates: res.delegates.map((d) => {
+      const approvedByCurrent = Boolean(
+        currentOfficerId && d.approvals.some((a) => a.officer_id === currentOfficerId)
+      );
+      const needsCurrentReview = Boolean(
+        canManageCodes &&
+          (d.kyc_status === 'submitted' || d.kyc_status === 'partially_approved') &&
+          !approvedByCurrent
+      );
+      return {
+        ...d,
+        approved_by_current_officer: approvedByCurrent,
+        needs_current_officer_review: needsCurrentReview,
+      };
+    }),
     officers: res.committeeOfficers,
     actions: res.committeeActions,
     roundSummaries: res.roundSummaries,
     results: res.results,
     turnout: res.turnout,
-    canManageElectionCodes: Boolean(res.canManageElectionCodes && authCanManageCodes),
-    currentOfficerId: null,
-    isElectoralOfficer: false,
+    canManageElectionCodes: canManageCodes,
+    currentOfficerId,
+    isElectoralOfficer: canManageCodes,
     serverTime: res.serverTime,
   };
 }

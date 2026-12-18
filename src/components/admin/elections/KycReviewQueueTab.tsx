@@ -185,8 +185,8 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
       closeInspectModal();
       onSuccess(
         res.kycStatus === 'approved'
-          ? `2/2 Approved! ${orgName} is now fully accredited to vote.`
-          : `Recorded 1st Electoral Officer approval (1/2) for ${orgName}. Awaiting 2nd officer.`
+          ? `2/2 Approved! ${orgName} is now accredited to vote.`
+          : `1/2 approval recorded for ${orgName}. Awaiting 2nd approval.`
       );
       await onRefresh();
     } catch (err) {
@@ -220,7 +220,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
       const orgName = inspectDelegate.organization_name;
       closeInspectModal();
       onSuccess(
-        `Rejected KYC submission for ${orgName}. Delegate can log in with their PIN to re-upload clear photos.`
+        `Rejected KYC for ${orgName}. Delegate can sign in to re-upload.`
       );
       await onRefresh();
     } catch (err) {

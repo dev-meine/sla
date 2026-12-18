@@ -13,8 +13,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Smartphone,
-  Upload,
 } from 'lucide-react';
+import LiveSelfieCapture from './LiveSelfieCapture';
 import {
   ElectionApiError,
   loginDelegateWithPin,
@@ -243,8 +243,6 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
 
   const idCameraRef = useRef<HTMLInputElement>(null);
   const idGalleryRef = useRef<HTMLInputElement>(null);
-  const selfieCameraRef = useRef<HTMLInputElement>(null);
-  const selfieGalleryRef = useRef<HTMLInputElement>(null);
 
   const inAppBrowser = useMemo(() => detectInAppBrowser(), []);
 
@@ -401,34 +399,39 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     }
   };
 
-  const handlePhotoSelection = async (
-    kind: 'id' | 'selfie',
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleIdPhotoSelection = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = event.target.files?.[0];
     event.target.value = '';
     if (!selectedFile) return;
 
     setErrorMsg(null);
     setCanRetryUpload(false);
-
-    if (kind === 'id') setIsProcessingId(true);
-    else setIsProcessingSelfie(true);
+    setIsProcessingId(true);
 
     try {
       const prepared = await prepareKycImage(selectedFile);
-      if (kind === 'id') {
-        setIdPhoto(prepared);
-        setUploadedPaths((prev) => ({ ...prev, idPath: null, idFileRef: null }));
-      } else {
-        setSelfiePhoto(prepared);
-        setUploadedPaths((prev) => ({ ...prev, selfiePath: null, selfieFileRef: null }));
-      }
+      setIdPhoto(prepared);
+      setUploadedPaths((prev) => ({ ...prev, idPath: null, idFileRef: null }));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to process selected photo.');
     } finally {
-      if (kind === 'id') setIsProcessingId(false);
-      else setIsProcessingSelfie(false);
+      setIsProcessingId(false);
+    }
+  };
+
+  const handleSelfieCapture = async (capturedFile: File) => {
+    setErrorMsg(null);
+    setCanRetryUpload(false);
+    setIsProcessingSelfie(true);
+
+    try {
+      const prepared = await prepareKycImage(capturedFile);
+      setSelfiePhoto(prepared);
+      setUploadedPaths((prev) => ({ ...prev, selfiePath: null, selfieFileRef: null }));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to process captured selfie.');
+    } finally {
+      setIsProcessingSelfie(false);
     }
   };
 
@@ -442,7 +445,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
       return;
     }
     if (!selfiePhoto) {
-      setErrorMsg('Take or upload a live selfie.');
+      setErrorMsg('Take a live selfie using your camera.');
       return;
     }
 
@@ -581,8 +584,8 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             >
               <Smartphone className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <p>
-                Opened in {inAppBrowser}. For camera access, open in Chrome/Safari or use{' '}
-                <span className="font-semibold">Gallery</span>.
+                Opened in {inAppBrowser}. Open this link in Chrome or Safari to take your live
+                selfie.
               </p>
             </div>
           )}
@@ -606,7 +609,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
               type="file"
               accept="image/*"
               capture="environment"
-              onChange={(e) => handlePhotoSelection('id', e)}
+              onChange={handleIdPhotoSelection}
               className="sr-only"
               aria-label="Capture Government ID with camera"
             />
@@ -614,7 +617,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
               ref={idGalleryRef}
               type="file"
               accept="image/*"
-              onChange={(e) => handlePhotoSelection('id', e)}
+              onChange={handleIdPhotoSelection}
               className="sr-only"
               aria-label="Choose Government ID from photo gallery"
             />
@@ -674,92 +677,22 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             )}
           </div>
 
-          {/* 2. Live Selfie */}
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-medium text-slate-900">
-                2. Live Selfie
-              </label>
-              {selfiePhoto && (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  Ready ({formatBytes(selfiePhoto.compressedBytes)})
-                </span>
-              )}
-            </div>
-
-            <input
-              ref={selfieCameraRef}
-              type="file"
-              accept="image/*"
-              capture="user"
-              onChange={(e) => handlePhotoSelection('selfie', e)}
-              className="sr-only"
-              aria-label="Take live selfie with front camera"
-            />
-            <input
-              ref={selfieGalleryRef}
-              type="file"
-              accept="image/*"
-              onChange={(e) => handlePhotoSelection('selfie', e)}
-              className="sr-only"
-              aria-label="Choose selfie from photo gallery"
-            />
-
-            {selfiePhoto ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center gap-3.5">
-                <img
-                  src={selfiePhoto.previewUrl}
-                  alt="Live selfie preview"
-                  className="w-20 h-20 object-cover rounded-lg border border-slate-200 bg-white shrink-0"
-                />
-                <div className="flex-1 min-w-0 space-y-2">
-                  <p className="text-xs font-medium text-slate-700 truncate">{selfiePhoto.file.name}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => selfieCameraRef.current?.click()}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
-                    >
-                      Retake
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selfieGalleryRef.current?.click()}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
-                    >
-                      Replace
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isProcessingSelfie}
-                  onClick={() => selfieCameraRef.current?.click()}
-                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 hover:bg-slate-100/80 text-slate-800 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  {isProcessingSelfie ? (
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Camera className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                  )}
-                  <span>{isProcessingSelfie ? 'Preparing...' : 'Take Selfie'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isProcessingSelfie}
-                  onClick={() => selfieGalleryRef.current?.click()}
-                  className="min-h-[48px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  <Upload className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                  <span>Gallery</span>
-                </button>
-              </div>
-            )}
-          </div>
+          {/* 2. Live Selfie (Camera-Only — Gallery Uploads Disabled) */}
+          <LiveSelfieCapture
+            selfie={
+              selfiePhoto
+                ? {
+                    previewUrl: selfiePhoto.previewUrl,
+                    compressedBytes: selfiePhoto.compressedBytes,
+                    fileName: selfiePhoto.file.name,
+                  }
+                : null
+            }
+            isProcessing={isProcessingSelfie}
+            disabled={isSubmitting}
+            onCaptureFile={handleSelfieCapture}
+            formatBytes={formatBytes}
+          />
 
           <p className="text-xs text-slate-500">
             You will create your Voting PIN after your ID is approved.
