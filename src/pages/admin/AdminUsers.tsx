@@ -13,6 +13,7 @@ import {
   History,
   KeyRound,
   Loader2,
+  Lock,
   Mail,
   Plus,
   RefreshCw,
@@ -271,7 +272,11 @@ const AdminUsers: React.FC = () => {
     setCopiedCreatePw(false);
     setSelectedRole(staff.role);
     setSelectedPermissions(
-      staff.role === 'super_admin' ? [...ALL_ADMIN_MODULES] : [...staff.permissions]
+      staff.role === 'super_admin'
+        ? [...ALL_ADMIN_MODULES]
+        : staff.role === 'electoral_officer'
+          ? ['elections']
+          : [...staff.permissions]
     );
     setRequirePasswordChange(staff.must_change_password);
     setFormError(null);
@@ -282,6 +287,8 @@ const AdminUsers: React.FC = () => {
     setSelectedRole(nextRole);
     if (nextRole === 'super_admin') {
       setSelectedPermissions([...ALL_ADMIN_MODULES]);
+    } else if (nextRole === 'electoral_officer') {
+      setSelectedPermissions(['elections']);
     } else if (nextRole !== 'custom') {
       setSelectedPermissions([...ROLE_PRESET_PERMISSIONS[nextRole]]);
     }
@@ -289,7 +296,7 @@ const AdminUsers: React.FC = () => {
   };
 
   const handleToggleModule = (moduleKey: AdminModuleKey) => {
-    if (selectedRole === 'super_admin') return;
+    if (selectedRole === 'super_admin' || selectedRole === 'electoral_officer') return;
     setSelectedPermissions((prev) =>
       prev.includes(moduleKey) ? prev.filter((k) => k !== moduleKey) : [...prev, moduleKey]
     );
@@ -327,10 +334,18 @@ const AdminUsers: React.FC = () => {
       return;
     }
 
-    const effectivePermissions =
-      selectedRole === 'super_admin' ? [...ALL_ADMIN_MODULES] : selectedPermissions;
+    const effectivePermissions: AdminModuleKey[] =
+      selectedRole === 'super_admin'
+        ? [...ALL_ADMIN_MODULES]
+        : selectedRole === 'electoral_officer'
+          ? ['elections']
+          : selectedPermissions;
 
-    if (selectedRole !== 'super_admin' && effectivePermissions.length < 1) {
+    if (
+      selectedRole !== 'super_admin' &&
+      selectedRole !== 'electoral_officer' &&
+      effectivePermissions.length < 1
+    ) {
       setFormError('Select at least one module checkbox for this staff user.');
       return;
     }
@@ -471,8 +486,10 @@ const AdminUsers: React.FC = () => {
   }, []);
 
   const isEditingSelf = Boolean(editingUser && editingUser.id === currentProfile?.id);
+  const isRoleModulesLocked =
+    selectedRole === 'super_admin' || selectedRole === 'electoral_officer';
   const hasPresetDrift =
-    selectedRole !== 'super_admin' &&
+    !isRoleModulesLocked &&
     selectedRole !== 'custom' &&
     !areModuleSetsEqual(selectedPermissions, ROLE_PRESET_PERMISSIONS[selectedRole]);
 
@@ -516,10 +533,20 @@ const AdminUsers: React.FC = () => {
 
         {/* Feedback Banners */}
         {bannerError && (
-          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start justify-between gap-3">
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start justify-between gap-3"
+          >
             <div className="flex items-start gap-2.5">
               <AlertCircle size={16} className="text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-medium text-rose-800">{bannerError}</p>
+              <div>
+                {/electoral|election|frozen|voting/i.test(bannerError) && (
+                  <p className="text-xs font-bold text-rose-900 mb-0.5">
+                    Mid-Election Security Lock Active
+                  </p>
+                )}
+                <p className="text-xs font-medium text-rose-800 leading-relaxed">{bannerError}</p>
+              </div>
             </div>
             <button
               type="button"
@@ -764,16 +791,32 @@ const AdminUsers: React.FC = () => {
                         </td>
 
                         <td className="px-5 py-4 whitespace-nowrap">
-                          <AdminBadge variant={roleMeta.badgeVariant} size="sm">
-                            {roleMeta.shortLabel}
-                          </AdminBadge>
+                          <div className="flex flex-col items-start gap-1.5">
+                            <AdminBadge variant={roleMeta.badgeVariant} size="sm">
+                              {roleMeta.shortLabel}
+                            </AdminBadge>
+                            {staff.can_manage_election_codes && (
+                              <span
+                                title="Database-pinned Sole Code Issuer for federation election access codes and PIN recovery"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80"
+                              >
+                                <KeyRound size={10} className="text-amber-600 flex-shrink-0" />
+                                Sole Code Issuer
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="px-5 py-4">
                           {staff.role === 'super_admin' ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-primary-50/70 text-primary-800 border border-primary-100">
                               <Shield size={12} className="text-primary-600" />
-                              All 9 Modules + Users & Roles
+                              All {ALL_ADMIN_MODULES.length} Modules + Users & Roles
+                            </span>
+                          ) : staff.role === 'electoral_officer' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-primary-50/60 text-primary-800 border border-primary-200/70">
+                              <Lock size={11} className="text-primary-600" />
+                              Elections & Voting Only
                             </span>
                           ) : (
                             <div className="flex flex-wrap gap-1 max-w-xs">
@@ -1001,9 +1044,19 @@ const AdminUsers: React.FC = () => {
 
         <form onSubmit={handleSaveUserForm} className="overflow-y-auto p-6 space-y-6">
           {formError && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5">
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5"
+            >
               <AlertCircle size={16} className="text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-medium text-rose-800">{formError}</p>
+              <div>
+                {/electoral|election|frozen|voting/i.test(formError) && (
+                  <p className="text-xs font-bold text-rose-900 mb-0.5">
+                    Mid-Election Protection Enforced
+                  </p>
+                )}
+                <p className="text-xs font-medium text-rose-800 leading-relaxed">{formError}</p>
+              </div>
             </div>
           )}
 
@@ -1139,6 +1192,14 @@ const AdminUsers: React.FC = () => {
                 You are viewing your own Super Admin profile. Self-demotion is disabled to prevent accidental lockout.
               </p>
             )}
+            {editingUser?.role === 'electoral_officer' && (
+              <p className="text-[11px] text-primary-800 bg-primary-50 border border-primary-200 rounded-lg px-3 py-2 mb-2.5 flex items-start gap-2">
+                <Lock size={13} className="text-primary-600 flex-shrink-0 mt-0.5" />
+                <span>
+                  Electoral Officer accounts are protected against role modifications, suspension, password resets, or deletion while an election voter roll is frozen or voting is open.
+                </span>
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {ALL_ADMIN_ROLES.map((roleOption) => {
                 const meta = ROLE_METADATA[roleOption];
@@ -1182,11 +1243,13 @@ const AdminUsers: React.FC = () => {
                 <span className="text-[11px] text-slate-500">
                   {selectedRole === 'super_admin'
                     ? 'Super Administrators automatically receive unrestricted access to every module.'
-                    : 'Check or uncheck individual modules to tailor access for this user.'}
+                    : selectedRole === 'electoral_officer'
+                      ? 'Electoral Officers receive dedicated access exclusively to the Elections & Voting Committee console.'
+                      : 'Check or uncheck individual modules to tailor access for this user.'}
                 </span>
               </div>
 
-              {selectedRole !== 'super_admin' && (
+              {!isRoleModulesLocked && (
                 <div className="flex items-center gap-2">
                   {hasPresetDrift && (
                     <button
@@ -1219,6 +1282,15 @@ const AdminUsers: React.FC = () => {
               )}
             </div>
 
+            {selectedRole === 'electoral_officer' && (
+              <div className="mb-3 p-3 rounded-xl bg-primary-50/80 border border-primary-200 flex items-start gap-2.5">
+                <Lock size={15} className="text-primary-600 flex-shrink-0 mt-0.5" />
+                <p className="text-xs font-medium text-primary-900 leading-relaxed">
+                  Electoral Officers receive dedicated access exclusively to the Elections &amp; Voting Committee console. Permissions are locked strictly to <strong className="font-semibold">Elections &amp; Voting</strong> to enforce independent 2-of-3 governance.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-4">
               {groupedModules.map((group) => (
                 <div
@@ -1232,8 +1304,10 @@ const AdminUsers: React.FC = () => {
                     {group.items.map((mod) => {
                       const isChecked =
                         selectedRole === 'super_admin' ||
-                        selectedPermissions.includes(mod.key);
-                      const isLocked = selectedRole === 'super_admin';
+                        (selectedRole === 'electoral_officer'
+                          ? mod.key === 'elections'
+                          : selectedPermissions.includes(mod.key));
+                      const isLocked = isRoleModulesLocked;
 
                       return (
                         <label
@@ -1242,7 +1316,13 @@ const AdminUsers: React.FC = () => {
                             isChecked
                               ? 'bg-white border-primary-200 shadow-2xs'
                               : 'bg-white/60 border-slate-200/70'
-                          } ${isLocked ? 'cursor-default' : 'cursor-pointer hover:border-primary-300'}`}
+                          } ${
+                            isLocked
+                              ? isChecked
+                                ? 'cursor-default'
+                                : 'cursor-default opacity-50'
+                              : 'cursor-pointer hover:border-primary-300'
+                          }`}
                         >
                           <input
                             type="checkbox"
@@ -1252,8 +1332,11 @@ const AdminUsers: React.FC = () => {
                             className="mt-0.5 h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-500 disabled:opacity-60"
                           />
                           <div className="min-w-0">
-                            <span className="block text-xs font-semibold text-slate-900 leading-tight">
-                              {mod.label}
+                            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 leading-tight">
+                              <span className="truncate">{mod.label}</span>
+                              {selectedRole === 'electoral_officer' && mod.key === 'elections' && (
+                                <Lock size={11} className="text-primary-600 flex-shrink-0" />
+                              )}
                             </span>
                             <span className="block text-[10px] text-slate-500 leading-snug mt-0.5">
                               {mod.description}
@@ -1325,9 +1408,12 @@ const AdminUsers: React.FC = () => {
 
         <form onSubmit={handleConfirmResetPassword} className="p-6 space-y-4">
           {resetError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2"
+            >
               <AlertCircle size={15} className="text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-medium text-rose-800">{resetError}</p>
+              <p className="text-xs font-medium text-rose-800 leading-relaxed">{resetError}</p>
             </div>
           )}
 

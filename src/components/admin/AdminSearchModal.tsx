@@ -17,6 +17,7 @@ import {
   UserCog,
   ShieldAlert,
   Shield,
+  Vote,
   ArrowRight,
   ExternalLink,
   Loader2
@@ -137,6 +138,15 @@ const staticNavItems: SearchResultItem[] = [
     icon: ShieldAlert,
     url: '/admin/reports',
     requiredModule: 'reports'
+  },
+  {
+    id: 'nav-elections',
+    title: 'Elections & Voting',
+    subtitle: 'Elective General Assembly setup, KYC accreditation, 2-of-3 committee controls & results',
+    category: 'Navigation',
+    icon: Vote,
+    url: '/admin/elections',
+    requiredModule: 'elections'
   },
   {
     id: 'nav-public',

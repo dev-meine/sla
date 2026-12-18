@@ -20,7 +20,8 @@ import {
   Search,
   ExternalLink,
   ShieldCheck,
-  Shield
+  Shield,
+  Vote
 } from 'lucide-react';
 import Logo from '../ui/Logo';
 import AdminSearchModal from './AdminSearchModal';
@@ -75,6 +76,7 @@ const navGroups: NavGroup[] = [
       { label: 'Executive Board', icon: <Users2 size={18} />, path: '/admin/board', requiredModule: 'board' },
       { label: 'Travel & Ferry', icon: <Plane size={18} />, path: '/admin/travel', requiredModule: 'travel' },
       { label: 'Reports', icon: <AlertTriangle size={18} />, path: '/admin/reports', requiredModule: 'reports' },
+      { label: 'Elections', icon: <Vote size={18} />, path: '/admin/elections', requiredModule: 'elections' },
       { label: 'Users & Roles', icon: <Shield size={18} />, path: '/admin/users', requireSuperAdmin: true }
     ]
   }

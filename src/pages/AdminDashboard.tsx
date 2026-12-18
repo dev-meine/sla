@@ -15,6 +15,8 @@ import {
   Plane,
   ShieldAlert,
   Shield,
+  ShieldCheck,
+  Vote,
   ClipboardList,
   Users2,
   UserCog,
@@ -47,7 +49,7 @@ interface RecentPostRow {
 }
 
 const AdminDashboard: React.FC = () => {
-  const { hasModule, isSuperAdmin } = useAdminAuth();
+  const { hasModule, isSuperAdmin, isElectoralOfficer } = useAdminAuth();
 
   const [stats, setStats] = useState<DashboardStats>({
     athletes: 0,
@@ -63,6 +65,7 @@ const AdminDashboard: React.FC = () => {
   const canActivities = hasModule('activities');
   const canPosts = hasModule('posts');
   const canGallery = hasModule('gallery');
+  const canElections = hasModule('elections');
 
   useEffect(() => {
     fetchDashboardData();
@@ -112,6 +115,18 @@ const AdminDashboard: React.FC = () => {
       tone?: 'rose' | 'primary';
     }> = [];
 
+    if (hasModule('elections')) {
+      items.push({
+        key: 'elections',
+        to: '/admin/elections',
+        title: 'Elections & Voting',
+        subtitle: isElectoralOfficer
+          ? '2-of-3 committee governance, KYC queue & certification'
+          : 'Assembly setup, delegate roster, codes & results',
+        icon: <Vote size={18} />,
+        tone: 'primary'
+      });
+    }
     if (isSuperAdmin) {
       items.push({
         key: 'users',
@@ -174,7 +189,7 @@ const AdminDashboard: React.FC = () => {
     }
 
     return items;
-  }, [hasModule, isSuperAdmin]);
+  }, [hasModule, isSuperAdmin, isElectoralOfficer]);
 
   const totalRecords = stats.athletes + stats.events + stats.gallery + stats.posts || 1;
   const athletesPct = Math.round((stats.athletes / totalRecords) * 100);
@@ -345,8 +360,17 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* Quick Action Shortcuts */}
-          {(canPosts || canAthletes || isSuperAdmin) && (
+          {(canPosts || canAthletes || canElections || isSuperAdmin) && (
             <div className="flex flex-wrap items-center gap-3">
+              {canElections && (
+                <Link
+                  to="/admin/elections"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-white border border-primary-200 rounded-lg text-primary-700 hover:bg-primary-50 hover:border-primary-300 transition-colors shadow-xs"
+                >
+                  <Vote size={14} className="text-primary-600" />
+                  <span>Elections & Voting</span>
+                </Link>
+              )}
               {isSuperAdmin && (
                 <Link
                   to="/admin/users"
@@ -377,6 +401,41 @@ const AdminDashboard: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Prominent Electoral Officer Console Card */}
+        {isElectoralOfficer && (
+          <div className="admin-card p-6 border-primary-200 bg-gradient-to-br from-primary-50/80 via-white to-white">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-xl bg-primary-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <ShieldCheck size={24} />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <h2 className="text-lg font-bold text-slate-900 font-heading">
+                      Electoral Committee Governance Console
+                    </h2>
+                    <AdminBadge variant="info" size="sm">
+                      2-of-3 Dual Control
+                    </AdminBadge>
+                  </div>
+                  <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
+                    You are signed in as an independent Electoral Officer. Open the Electoral Committee Console to inspect delegate KYC documents, approve or reject accreditation, propose and confirm 2-of-3 lifecycle actions, monitor sealed turnout, and certify official election results.
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to="/admin/elections"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex-shrink-0"
+              >
+                <Vote size={16} />
+                <span>Open Electoral Committee Console</span>
+                <ArrowUpRight size={15} />
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* 4 Stat KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
