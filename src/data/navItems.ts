@@ -20,6 +20,11 @@ export const navItems: NavItem[] = [
         description: 'Leadership and federation committee members',
       },
       {
+        label: 'Elections & Voting',
+        href: '/vote',
+        description: 'Delegate accreditation, remote voting, and official results',
+      },
+      {
         label: 'Contact Us',
         href: '/contact',
         description: 'Reach our Freetown office or SafeSport desk',
@@ -71,6 +76,7 @@ export const footerNavItems: NavItem[] = [
   { label: 'Athletes', href: '/athletes' },
   { label: 'Activities', href: '/activities' },
   { label: 'Executive Board', href: '/board' },
+  { label: 'Elections', href: '/vote' },
   { label: 'News', href: '/news' },
   { label: 'Gallery', href: '/gallery' },
   { label: 'Swimming Lessons', href: '/register' },
