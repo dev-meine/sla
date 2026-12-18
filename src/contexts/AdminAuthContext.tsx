@@ -9,6 +9,8 @@ interface AdminAuthContextValue {
   profile: StaffProfile | null;
   isLoading: boolean;
   isSuperAdmin: boolean;
+  isElectoralOfficer: boolean;
+  canManageElectionCodes: boolean;
   hasModule: (moduleKey: AdminModuleKey) => boolean;
   refreshProfile: () => Promise<StaffProfile | null>;
   signOut: () => Promise<void>;
@@ -25,6 +27,7 @@ function mapRowToStaffProfile(row: {
   permissions: string[];
   is_active: boolean;
   must_change_password: boolean;
+  can_manage_election_codes: boolean;
   password_reset_at: string | null;
   created_by: string | null;
   created_at: string | null;
@@ -39,6 +42,7 @@ function mapRowToStaffProfile(row: {
     permissions: (row.permissions ?? []) as AdminModuleKey[],
     is_active: row.is_active,
     must_change_password: row.must_change_password,
+    can_manage_election_codes: Boolean(row.can_manage_election_codes),
     password_reset_at: row.password_reset_at,
     created_by: row.created_by,
     created_at: row.created_at,
@@ -56,7 +60,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const { data, error } = await supabase
       .from('profiles')
       .select(
-        'id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, password_reset_at, created_by, created_at, updated_at'
+        'id, email, full_name, avatar_url, role, permissions, is_active, must_change_password, can_manage_election_codes, password_reset_at, created_by, created_at, updated_at'
       )
       .eq('id', userId)
       .maybeSingle();
@@ -208,6 +212,29 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [profile]
   );
 
+  const isElectoralOfficer = useMemo(
+    () =>
+      Boolean(
+        profile &&
+          profile.is_active &&
+          !profile.must_change_password &&
+          profile.role === 'electoral_officer'
+      ),
+    [profile]
+  );
+
+  const canManageElectionCodes = useMemo(
+    () =>
+      Boolean(
+        profile &&
+          profile.is_active &&
+          !profile.must_change_password &&
+          profile.role === 'super_admin' &&
+          profile.can_manage_election_codes
+      ),
+    [profile]
+  );
+
   const hasModule = useCallback(
     (moduleKey: AdminModuleKey): boolean => {
       if (!profile || !profile.is_active || profile.must_change_password) {
@@ -227,11 +254,23 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       profile,
       isLoading,
       isSuperAdmin,
+      isElectoralOfficer,
+      canManageElectionCodes,
       hasModule,
       refreshProfile,
       signOut,
     }),
-    [session, profile, isLoading, isSuperAdmin, hasModule, refreshProfile, signOut]
+    [
+      session,
+      profile,
+      isLoading,
+      isSuperAdmin,
+      isElectoralOfficer,
+      canManageElectionCodes,
+      hasModule,
+      refreshProfile,
+      signOut,
+    ]
   );
 
   return <AdminAuthContext.Provider value={value}>{children}</AdminAuthContext.Provider>;

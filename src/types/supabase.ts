@@ -110,6 +110,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          can_manage_election_codes: boolean
           created_at: string | null
           created_by: string | null
           email: string
@@ -124,6 +125,7 @@ export type Database = {
         }
         Insert: {
           avatar_url?: string | null
+          can_manage_election_codes?: boolean
           created_at?: string | null
           created_by?: string | null
           email: string
@@ -138,6 +140,7 @@ export type Database = {
         }
         Update: {
           avatar_url?: string | null
+          can_manage_election_codes?: boolean
           created_at?: string | null
           created_by?: string | null
           email?: string
@@ -380,6 +383,617 @@ export type Database = {
           name?: string
           position?: string
           updated_at?: string | null
+        }
+        Relationships: []
+      }
+      election_audit_logs: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          actor_role: string
+          created_at: string
+          details: Json
+          election_id: string | null
+          id: string
+          ip_address: string | null
+          target_id: string | null
+          user_agent: string | null
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          actor_role: string
+          created_at?: string
+          details?: Json
+          election_id?: string | null
+          id?: string
+          ip_address?: string | null
+          target_id?: string | null
+          user_agent?: string | null
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          actor_role?: string
+          created_at?: string
+          details?: Json
+          election_id?: string | null
+          id?: string
+          ip_address?: string | null
+          target_id?: string | null
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_audit_logs_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_candidates: {
+        Row: {
+          bio: string | null
+          created_at: string
+          display_order: number
+          full_name: string
+          id: string
+          is_active: boolean
+          nominated_by: string | null
+          photo_url: string | null
+          race_id: string
+          seconded_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          bio?: string | null
+          created_at?: string
+          display_order?: number
+          full_name: string
+          id?: string
+          is_active?: boolean
+          nominated_by?: string | null
+          photo_url?: string | null
+          race_id: string
+          seconded_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bio?: string | null
+          created_at?: string
+          display_order?: number
+          full_name?: string
+          id?: string
+          is_active?: boolean
+          nominated_by?: string | null
+          photo_url?: string | null
+          race_id?: string
+          seconded_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_candidates_race_id_fkey"
+            columns: ["race_id"]
+            isOneToOne: false
+            referencedRelation: "election_races"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_committee_actions: {
+        Row: {
+          action_type: string
+          cancelled_at: string | null
+          cancelled_by: string | null
+          confirmed_at: string | null
+          confirmed_by: string | null
+          election_id: string
+          id: string
+          notes: string | null
+          proposal_payload: Json
+          proposed_at: string
+          proposed_by: string
+          status: string
+        }
+        Insert: {
+          action_type: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          election_id: string
+          id?: string
+          notes?: string | null
+          proposal_payload?: Json
+          proposed_at?: string
+          proposed_by: string
+          status?: string
+        }
+        Update: {
+          action_type?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          election_id?: string
+          id?: string
+          notes?: string | null
+          proposal_payload?: Json
+          proposed_at?: string
+          proposed_by?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_committee_actions_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_delegates: {
+        Row: {
+          access_code_hash: string | null
+          access_code_issued_at: string | null
+          access_code_purpose: string | null
+          access_code_used_at: string | null
+          created_at: string
+          election_id: string
+          failed_login_attempts: number
+          full_name: string
+          id: string
+          id_document_path: string | null
+          is_permanently_locked: boolean
+          kyc_status: string
+          kyc_submission_version: number
+          locked_until: string | null
+          organization_category: string
+          organization_name: string
+          phone_e164: string | null
+          pin_hash: string | null
+          rejection_reason: string | null
+          selfie_path: string | null
+          updated_at: string
+        }
+        Insert: {
+          access_code_hash?: string | null
+          access_code_issued_at?: string | null
+          access_code_purpose?: string | null
+          access_code_used_at?: string | null
+          created_at?: string
+          election_id: string
+          failed_login_attempts?: number
+          full_name: string
+          id?: string
+          id_document_path?: string | null
+          is_permanently_locked?: boolean
+          kyc_status?: string
+          kyc_submission_version?: number
+          locked_until?: string | null
+          organization_category: string
+          organization_name: string
+          phone_e164?: string | null
+          pin_hash?: string | null
+          rejection_reason?: string | null
+          selfie_path?: string | null
+          updated_at?: string
+        }
+        Update: {
+          access_code_hash?: string | null
+          access_code_issued_at?: string | null
+          access_code_purpose?: string | null
+          access_code_used_at?: string | null
+          created_at?: string
+          election_id?: string
+          failed_login_attempts?: number
+          full_name?: string
+          id?: string
+          id_document_path?: string | null
+          is_permanently_locked?: boolean
+          kyc_status?: string
+          kyc_submission_version?: number
+          locked_until?: string | null
+          organization_category?: string
+          organization_name?: string
+          phone_e164?: string | null
+          pin_hash?: string | null
+          rejection_reason?: string | null
+          selfie_path?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_delegates_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_kyc_approvals: {
+        Row: {
+          approved_at: string
+          delegate_id: string
+          id: string
+          officer_id: string
+          submission_version: number
+        }
+        Insert: {
+          approved_at?: string
+          delegate_id: string
+          id?: string
+          officer_id: string
+          submission_version: number
+        }
+        Update: {
+          approved_at?: string
+          delegate_id?: string
+          id?: string
+          officer_id?: string
+          submission_version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_kyc_approvals_delegate_id_fkey"
+            columns: ["delegate_id"]
+            isOneToOne: false
+            referencedRelation: "election_delegates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_published_receipts: {
+        Row: {
+          election_id: string
+          id: string
+          receipt_code: string
+          round_number: number
+        }
+        Insert: {
+          election_id: string
+          id?: string
+          receipt_code: string
+          round_number: number
+        }
+        Update: {
+          election_id?: string
+          id?: string
+          receipt_code?: string
+          round_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_published_receipts_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_races: {
+        Row: {
+          allow_abstain: boolean
+          created_at: string
+          description: string | null
+          display_order: number
+          election_id: string
+          id: string
+          position_title: string
+          seats_to_fill: number
+          updated_at: string
+        }
+        Insert: {
+          allow_abstain?: boolean
+          created_at?: string
+          description?: string | null
+          display_order: number
+          election_id: string
+          id?: string
+          position_title: string
+          seats_to_fill?: number
+          updated_at?: string
+        }
+        Update: {
+          allow_abstain?: boolean
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          election_id?: string
+          id?: string
+          position_title?: string
+          seats_to_fill?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_races_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_results: {
+        Row: {
+          abstain_count: number
+          ballot_mode: string
+          candidate_tallies: Json
+          certified_at: string
+          election_id: string
+          id: string
+          outcome: string
+          race_id: string
+          round_number: number
+          seats_to_fill: number
+          tied_candidate_ids: string[]
+          total_ballots: number
+          winner_candidate_id: string | null
+          winner_candidate_ids: string[]
+        }
+        Insert: {
+          abstain_count?: number
+          ballot_mode: string
+          candidate_tallies?: Json
+          certified_at?: string
+          election_id: string
+          id?: string
+          outcome: string
+          race_id: string
+          round_number: number
+          seats_to_fill?: number
+          tied_candidate_ids?: string[]
+          total_ballots: number
+          winner_candidate_id?: string | null
+          winner_candidate_ids?: string[]
+        }
+        Update: {
+          abstain_count?: number
+          ballot_mode?: string
+          candidate_tallies?: Json
+          certified_at?: string
+          election_id?: string
+          id?: string
+          outcome?: string
+          race_id?: string
+          round_number?: number
+          seats_to_fill?: number
+          tied_candidate_ids?: string[]
+          total_ballots?: number
+          winner_candidate_id?: string | null
+          winner_candidate_ids?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_results_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "election_results_race_id_fkey"
+            columns: ["race_id"]
+            isOneToOne: false
+            referencedRelation: "election_races"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "election_results_winner_candidate_id_fkey"
+            columns: ["winner_candidate_id"]
+            isOneToOne: false
+            referencedRelation: "election_candidates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_round_races: {
+        Row: {
+          ballot_mode: string
+          created_at: string
+          election_id: string
+          eligible_candidate_ids: string[] | null
+          id: string
+          race_id: string
+          round_number: number
+        }
+        Insert: {
+          ballot_mode: string
+          created_at?: string
+          election_id: string
+          eligible_candidate_ids?: string[] | null
+          id?: string
+          race_id: string
+          round_number: number
+        }
+        Update: {
+          ballot_mode?: string
+          created_at?: string
+          election_id?: string
+          eligible_candidate_ids?: string[] | null
+          id?: string
+          race_id?: string
+          round_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_round_races_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "election_round_races_race_id_fkey"
+            columns: ["race_id"]
+            isOneToOne: false
+            referencedRelation: "election_races"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_round_summaries: {
+        Row: {
+          accredited_count: number
+          ballots_cast_count: number
+          certified_at: string
+          certified_by_1: string
+          certified_by_2: string
+          election_id: string
+          id: string
+          integrity_verified: boolean
+          published_at: string | null
+          published_by_1: string | null
+          published_by_2: string | null
+          quorum_met: boolean
+          quorum_required: number
+          round_number: number
+          total_eligible_count: number
+        }
+        Insert: {
+          accredited_count: number
+          ballots_cast_count: number
+          certified_at?: string
+          certified_by_1: string
+          certified_by_2: string
+          election_id: string
+          id?: string
+          integrity_verified: boolean
+          published_at?: string | null
+          published_by_1?: string | null
+          published_by_2?: string | null
+          quorum_met: boolean
+          quorum_required: number
+          round_number: number
+          total_eligible_count: number
+        }
+        Update: {
+          accredited_count?: number
+          ballots_cast_count?: number
+          certified_at?: string
+          certified_by_1?: string
+          certified_by_2?: string
+          election_id?: string
+          id?: string
+          integrity_verified?: boolean
+          published_at?: string | null
+          published_by_1?: string | null
+          published_by_2?: string | null
+          quorum_met?: boolean
+          quorum_required?: number
+          round_number?: number
+          total_eligible_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_round_summaries_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      election_turnout: {
+        Row: {
+          delegate_id: string
+          election_id: string
+          round_number: number
+          voted_at: string
+        }
+        Insert: {
+          delegate_id: string
+          election_id: string
+          round_number: number
+          voted_at?: string
+        }
+        Update: {
+          delegate_id?: string
+          election_id?: string
+          round_number?: number
+          voted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "election_turnout_delegate_id_fkey"
+            columns: ["delegate_id"]
+            isOneToOne: false
+            referencedRelation: "election_delegates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "election_turnout_election_id_fkey"
+            columns: ["election_id"]
+            isOneToOne: false
+            referencedRelation: "elections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      elections: {
+        Row: {
+          approved_roll_hash: string | null
+          created_at: string
+          created_by: string | null
+          current_round: number
+          description: string | null
+          id: string
+          kyc_purged_at: string | null
+          other_appointments: Json
+          quorum_percentage: number
+          roll_frozen_at: string | null
+          slug: string
+          status: string
+          title: string
+          updated_at: string
+          voting_ends_at: string | null
+          voting_opens_at: string | null
+        }
+        Insert: {
+          approved_roll_hash?: string | null
+          created_at?: string
+          created_by?: string | null
+          current_round?: number
+          description?: string | null
+          id?: string
+          kyc_purged_at?: string | null
+          other_appointments?: Json
+          quorum_percentage?: number
+          roll_frozen_at?: string | null
+          slug: string
+          status?: string
+          title: string
+          updated_at?: string
+          voting_ends_at?: string | null
+          voting_opens_at?: string | null
+        }
+        Update: {
+          approved_roll_hash?: string | null
+          created_at?: string
+          created_by?: string | null
+          current_round?: number
+          description?: string | null
+          id?: string
+          kyc_purged_at?: string | null
+          other_appointments?: Json
+          quorum_percentage?: number
+          roll_frozen_at?: string | null
+          slug?: string
+          status?: string
+          title?: string
+          updated_at?: string
+          voting_ends_at?: string | null
+          voting_opens_at?: string | null
         }
         Relationships: []
       }

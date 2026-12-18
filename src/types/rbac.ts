@@ -8,6 +8,7 @@ export const ALL_ADMIN_MODULES = [
   'board',
   'travel',
   'reports',
+  'elections',
 ] as const;
 
 export type AdminModuleKey = (typeof ALL_ADMIN_MODULES)[number];
@@ -17,6 +18,7 @@ export const ALL_ADMIN_ROLES = [
   'media_manager',
   'technical_coordinator',
   'safesport_officer',
+  'electoral_officer',
   'custom',
 ] as const;
 
@@ -94,6 +96,13 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     group: 'Operations',
     path: '/admin/reports',
   },
+  {
+    key: 'elections',
+    label: 'Elections & Voting',
+    description: 'Elective General Assembly setup, KYC accreditation & 2-of-3 committee governance',
+    group: 'Operations',
+    path: '/admin/elections',
+  },
 ];
 
 export const ROLE_PRESET_PERMISSIONS: Record<AdminRole, AdminModuleKey[]> = {
@@ -101,6 +110,7 @@ export const ROLE_PRESET_PERMISSIONS: Record<AdminRole, AdminModuleKey[]> = {
   media_manager: ['posts', 'activities', 'gallery'],
   technical_coordinator: ['athletes', 'technical_staff', 'registrations', 'travel'],
   safesport_officer: ['reports'],
+  electoral_officer: ['elections'],
   custom: [],
 };
 
@@ -117,7 +127,7 @@ export const ROLE_METADATA: Record<AdminRole, RoleMetadata> = {
     role: 'super_admin',
     label: 'Super Administrator',
     shortLabel: 'Super Admin',
-    description: 'Unrestricted access to all 9 modules plus Users & Roles management.',
+    description: 'Unrestricted access to all 10 modules plus Users & Roles management.',
     badgeVariant: 'info',
   },
   media_manager: {
@@ -141,6 +151,13 @@ export const ROLE_METADATA: Record<AdminRole, RoleMetadata> = {
     description: 'Defaults to confidential Safe Sport Reports (customizable).',
     badgeVariant: 'danger',
   },
+  electoral_officer: {
+    role: 'electoral_officer',
+    label: 'Electoral Officer',
+    shortLabel: 'Electoral Officer',
+    description: 'Independent Electoral Committee member locked strictly to Elections & Voting governance.',
+    badgeVariant: 'info',
+  },
   custom: {
     role: 'custom',
     label: 'Custom Staff Access',
@@ -159,6 +176,7 @@ export interface StaffProfile {
   permissions: AdminModuleKey[];
   is_active: boolean;
   must_change_password: boolean;
+  can_manage_election_codes: boolean;
   password_reset_at: string | null;
   created_by: string | null;
   created_at: string | null;
