@@ -5,7 +5,6 @@ import {
   Award,
   Camera,
   CheckCircle2,
-  ChevronDown,
   Clock,
   FileImage,
   Loader2,
@@ -725,36 +724,6 @@ const VotingPortalPage: React.FC = () => {
                   onAuthenticated={handleAuthenticated}
                   onCancelSession={handleSignOut}
                 />
-              )}
-
-              {publicSummary && publicSummary.races.length > 0 && (
-                <details className="group pt-1">
-                  <summary className="cursor-pointer list-none flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 py-1.5">
-                    <span>Positions on ballot ({publicSummary.races.length})</span>
-                    <ChevronDown
-                      className="w-3.5 h-3.5 transition-transform group-open:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <div className="mt-2 bg-white rounded-xl border border-slate-200/90 divide-y divide-slate-100">
-                    {publicSummary.races.map((race, idx) => (
-                      <div key={race.id} className="px-4 py-3">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          {idx + 1}. {race.position_title}
-                        </p>
-                        <div className="mt-1 space-y-0.5">
-                          {race.candidates
-                            .filter((c) => c.is_active)
-                            .map((cand) => (
-                              <p key={cand.id} className="text-xs font-medium text-slate-800">
-                                {cand.full_name}
-                              </p>
-                            ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
               )}
             </>
           )}
