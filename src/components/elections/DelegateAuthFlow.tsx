@@ -66,6 +66,7 @@ const ALLOWED_KYC_MIMES: readonly KycAllowedMimeType[] = [
   'image/webp',
 ];
 const MAX_KYC_BYTES = 3 * 1024 * 1024; // 3 MB server bucket limit
+const CROCKFORD_ACCESS_CODE_REGEX = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
 
 const BLOCKED_WEAK_PINS = new Set([
   '000000',
@@ -245,6 +246,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   // Request & error state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isPermanentlyLocked, setIsPermanentlyLocked] = useState(false);
   const [canRetryUpload, setCanRetryUpload] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
@@ -295,6 +297,12 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
   const handleApiError = (err: unknown, fallbackMessage: string) => {
     if (err instanceof ElectionApiError) {
       setErrorMsg(err.message);
+      if (err.code === 'ACCOUNT_LOCKED') {
+        setCooldownSeconds(0);
+        setIsPermanentlyLocked(true);
+        return;
+      }
+      setIsPermanentlyLocked(false);
       if (err.status === 429 && err.retryAfterSeconds && err.retryAfterSeconds > 0) {
         setCooldownSeconds(Math.ceil(err.retryAfterSeconds));
       } else if (err.status === 429) {
@@ -302,6 +310,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
       }
       return;
     }
+    setIsPermanentlyLocked(false);
     if (err instanceof Error && err.message) {
       setErrorMsg(err.message);
       return;
@@ -313,6 +322,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     e.preventDefault();
     if (cooldownSeconds > 0) return;
     setErrorMsg(null);
+    setIsPermanentlyLocked(false);
 
     if (!normalizedPhone) {
       setErrorMsg(
@@ -321,11 +331,14 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
       return;
     }
 
-    const cleanCode = accessCodeInput.trim().toUpperCase();
-    if (cleanCode.replace(/-/g, '').length < 6) {
-      setErrorMsg('Enter the 8-character Access Code provided by the Secretariat.');
+    const compactCode = accessCodeInput.trim().toUpperCase().replace(/-/g, '');
+    if (compactCode.length !== 8 || !CROCKFORD_ACCESS_CODE_REGEX.test(compactCode)) {
+      setErrorMsg(
+        'Enter a valid 8-character Access Code in XXXX-XXXX format (letters I/O and digits 0/1 are never used).'
+      );
       return;
     }
+    const cleanCode = `${compactCode.slice(0, 4)}-${compactCode.slice(4)}`;
 
     setIsSubmitting(true);
     try {
@@ -351,6 +364,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
     e.preventDefault();
     if (cooldownSeconds > 0) return;
     setErrorMsg(null);
+    setIsPermanentlyLocked(false);
 
     if (!normalizedPhone) {
       setErrorMsg(
@@ -1148,6 +1162,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
           onClick={() => {
             setActiveTab('activation');
             setErrorMsg(null);
+            setIsPermanentlyLocked(false);
           }}
           className={`min-h-[46px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === 'activation'
@@ -1165,6 +1180,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
           onClick={() => {
             setActiveTab('pin');
             setErrorMsg(null);
+            setIsPermanentlyLocked(false);
           }}
           className={`min-h-[46px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === 'pin'
@@ -1214,7 +1230,10 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
                 type="tel"
                 autoComplete="tel"
                 value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
+                onChange={(e) => {
+                  setPhoneInput(e.target.value);
+                  if (isPermanentlyLocked) setIsPermanentlyLocked(false);
+                }}
                 placeholder="e.g. 076 100 246 or +232 76 100 246"
                 className="w-full min-h-[48px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary-600 focus:ring-4 focus:ring-primary-50"
               />
@@ -1293,8 +1312,8 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
             </div>
           )}
 
-          {/* Error & 429 Lockout Cooldown Alert */}
-          {(errorMsg || cooldownSeconds > 0) && (
+          {/* Error, Permanent Account Lock & 429 Cooldown Alert */}
+          {(errorMsg || cooldownSeconds > 0 || isPermanentlyLocked) && (
             <div
               role="alert"
               className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-rose-900 text-xs sm:text-sm"
@@ -1302,7 +1321,14 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 {errorMsg && <p className="font-medium">{errorMsg}</p>}
-                {cooldownSeconds > 0 && (
+                {isPermanentlyLocked && (
+                  <p className="font-semibold text-rose-800">
+                    This delegate account is locked after repeated failed attempts. Please contact
+                    the Sole Code Issuer (SLA Secretariat) to request a one-time PIN reset code,
+                    then use the First-Time / PIN Reset tab.
+                  </p>
+                )}
+                {!isPermanentlyLocked && cooldownSeconds > 0 && (
                   <p className="font-semibold text-rose-700 tabular-nums">
                     Security cooldown active — please wait {formatCooldown(cooldownSeconds)} before
                     trying again.

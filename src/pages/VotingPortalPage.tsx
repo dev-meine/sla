@@ -983,11 +983,11 @@ const VotingPortalPage: React.FC = () => {
                 </>
               )}
 
-              {/* C2: KYC Pending Review (0/2 or 1/2 Approved) */}
+              {/* C2: KYC Pending Review (0/2 or 1/2 Approved — pre-freeze only) */}
               {!viewingFreshReceipt &&
                 !voterStatus.hasVotedCurrentRound &&
-                voterStatus.election.status !== 'voting_closed' &&
-                voterStatus.election.status !== 'certified' &&
+                (voterStatus.election.status === 'draft' ||
+                  voterStatus.election.status === 'registration_open') &&
                 (voterStatus.delegate.kyc_status === 'submitted' ||
                   voterStatus.delegate.kyc_status === 'partially_approved') && (
                   <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1106,11 +1106,11 @@ const VotingPortalPage: React.FC = () => {
                   </div>
                 )}
 
-              {/* C3: KYC Rejected + Inline Resubmission */}
+              {/* C3: KYC Rejected + Inline Resubmission (pre-freeze only) */}
               {!viewingFreshReceipt &&
                 !voterStatus.hasVotedCurrentRound &&
-                voterStatus.election.status !== 'voting_closed' &&
-                voterStatus.election.status !== 'certified' &&
+                (voterStatus.election.status === 'draft' ||
+                  voterStatus.election.status === 'registration_open') &&
                 voterStatus.delegate.kyc_status === 'rejected' && (
                 <KycResubmitCard
                   delegateReason={voterStatus.delegate.rejection_reason}
@@ -1123,8 +1123,10 @@ const VotingPortalPage: React.FC = () => {
 
               {/* C4: Accredited & Waiting (Registration Open or Roll Frozen before Voting Opens) */}
               {!viewingFreshReceipt &&
+                !voterStatus.hasVotedCurrentRound &&
                 voterStatus.delegate.kyc_status === 'approved' &&
-                (voterStatus.election.status === 'registration_open' ||
+                (voterStatus.election.status === 'draft' ||
+                  voterStatus.election.status === 'registration_open' ||
                   voterStatus.election.status === 'roll_frozen') && (
                   <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm overflow-hidden">
                     <div className="bg-emerald-600 text-white px-5 sm:px-6 py-5 flex items-start justify-between gap-3">
@@ -1290,16 +1292,117 @@ const VotingPortalPage: React.FC = () => {
                 </div>
               )}
 
-              {/* C6: Voting Closed / Certified (did not vote) OR unaccredited post-freeze */}
+              {/* C6A: Voter Roll Frozen — Not Accredited (any post-freeze phase with kyc_status !== 'approved') */}
               {!viewingFreshReceipt &&
                 !voterStatus.hasVotedCurrentRound &&
+                (voterStatus.election.status === 'roll_frozen' ||
+                  voterStatus.election.status === 'voting_open' ||
+                  voterStatus.election.status === 'voting_closed' ||
+                  voterStatus.election.status === 'certified') &&
+                voterStatus.delegate.kyc_status !== 'approved' && (
+                  <div className="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+                    <div className="bg-amber-600 text-white px-5 sm:px-6 py-5 flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <Lock className="w-6 h-6 text-white shrink-0 mt-0.5" aria-hidden="true" />
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
+                            {ELECTION_STATUS_LABELS[voterStatus.election.status]} · Round{' '}
+                            {voterStatus.election.current_round}
+                          </p>
+                          <h2 className="text-xl font-heading font-bold text-white mt-0.5">
+                            Voter Roll Frozen — Not Accredited
+                          </h2>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-white/15 text-white border border-white/25 shrink-0">
+                        {KYC_STATUS_LABELS[voterStatus.delegate.kyc_status]}
+                      </span>
+                    </div>
+
+                    <div className="p-5 sm:p-6 space-y-5">
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
+                        <p className="text-base font-bold text-slate-900">
+                          {voterStatus.delegate.full_name}
+                        </p>
+                        <p className="text-sm font-medium text-slate-700">
+                          {voterStatus.delegate.organization_name}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {ORGANIZATION_CATEGORY_LABELS[voterStatus.delegate.organization_category]}{' '}
+                          · {formatPhoneDisplay(voterStatus.delegate.phone_e164)}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-2 text-xs sm:text-sm text-amber-950 leading-relaxed">
+                        <p className="font-semibold">
+                          The accredited voter roll has been frozen by the Electoral Committee
+                          {voterStatus.election.roll_frozen_at
+                            ? ` (${formatTimestamp(voterStatus.election.roll_frozen_at)})`
+                            : ''}
+                          .
+                        </p>
+                        <p className="text-amber-900">
+                          {voterStatus.delegate.kyc_status === 'submitted' ||
+                          voterStatus.delegate.kyc_status === 'partially_approved'
+                            ? `Your KYC verification had ${voterStatus.approvalsCount} of ${voterStatus.approvalsRequired} Electoral Officer approvals when the voter roll was locked. Only delegates with 2/2 approval prior to roll freeze are eligible to cast a ballot.`
+                            : voterStatus.delegate.kyc_status === 'rejected'
+                            ? 'Your verification submission was not approved before the voter roll was locked, and resubmissions are now closed.'
+                            : 'Accreditation was not completed before the voter roll was locked. Only delegates with 2/2 Electoral Officer approval prior to roll freeze may cast a ballot.'}
+                        </p>
+                      </div>
+
+                      {voterStatus.delegate.kyc_status === 'rejected' &&
+                        voterStatus.delegate.rejection_reason && (
+                          <div className="rounded-xl bg-rose-50 border border-rose-200 p-4">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                              Electoral Committee Rejection Reason
+                            </p>
+                            <p className="text-sm font-medium text-rose-950 mt-1 leading-relaxed">
+                              {voterStatus.delegate.rejection_reason}
+                            </p>
+                          </div>
+                        )}
+
+                      <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+                        {voterStatus.publishedResultsAvailable && (
+                          <Link
+                            to={resultsHref}
+                            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm"
+                          >
+                            <Award className="w-4 h-4" aria-hidden="true" />
+                            <span>View Official Certified Results</span>
+                          </Link>
+                        )}
+                        <Link
+                          to={observerHref}
+                          className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-semibold"
+                        >
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                          <span>Live Observer Monitor</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => loadPortalState({ silent: true })}
+                          disabled={isRefreshing}
+                          className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {/* C6B: Voting Closed / Certified (accredited delegate who did not cast a ballot) */}
+              {!viewingFreshReceipt &&
+                !voterStatus.hasVotedCurrentRound &&
+                voterStatus.delegate.kyc_status === 'approved' &&
                 (voterStatus.election.status === 'voting_closed' ||
-                  voterStatus.election.status === 'certified' ||
-                  (voterStatus.election.status === 'voting_open' &&
-                    voterStatus.delegate.kyc_status !== 'approved' &&
-                    voterStatus.delegate.kyc_status !== 'submitted' &&
-                    voterStatus.delegate.kyc_status !== 'partially_approved' &&
-                    voterStatus.delegate.kyc_status !== 'rejected')) && (
+                  voterStatus.election.status === 'certified') && (
                   <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
                     <div className="flex items-start gap-3">
                       <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
@@ -1313,18 +1416,12 @@ const VotingPortalPage: React.FC = () => {
                         <h2 className="text-xl font-heading font-bold text-slate-900 mt-0.5">
                           {voterStatus.election.status === 'certified'
                             ? 'Election Round Certified'
-                            : voterStatus.election.status === 'voting_closed'
-                            ? 'Voting Window Has Closed'
-                            : 'Accreditation Required to Vote'}
+                            : 'Voting Window Has Closed'}
                         </h2>
                         <p className="text-sm text-slate-600 mt-1 leading-relaxed">
                           {voterStatus.election.status === 'certified'
-                            ? 'The Electoral Committee has unsealed and certified the Round ' +
-                              voterStatus.election.current_round +
-                              ' ballot box.'
-                            : voterStatus.election.status === 'voting_closed'
-                            ? 'Voting is now closed. Two Electoral Officers are unsealing, reconciling, and certifying the ballot box.'
-                            : `Your current accreditation status is "${KYC_STATUS_LABELS[voterStatus.delegate.kyc_status]}". Only delegates with 2/2 Electoral Committee approval prior to roll freeze may cast a ballot.`}
+                            ? `The Electoral Committee has unsealed and certified the Round ${voterStatus.election.current_round} ballot box.`
+                            : 'Voting is now closed. Two Electoral Officers are unsealing, reconciling, and certifying the ballot box.'}
                         </p>
                       </div>
                     </div>

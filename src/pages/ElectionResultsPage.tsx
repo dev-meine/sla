@@ -138,7 +138,10 @@ const ElectionResultsPage: React.FC = () => {
   const [showAllReceipts, setShowAllReceipts] = useState(false);
 
   const loadResults = useCallback(
-    async (roundOverride?: number, options: { switching?: boolean } = {}) => {
+    async (
+      roundOverride?: number,
+      options: { switching?: boolean; electionSlug?: string } = {}
+    ) => {
       if (options.switching) {
         setIsSwitchingRound(true);
       } else {
@@ -146,42 +149,40 @@ const ElectionResultsPage: React.FC = () => {
       }
       setErrorMsg(null);
 
+      const targetSlug = slug || options.electionSlug;
+
       try {
-        // Fetch summary first so we always know election metadata, candidate portraits, and publishedRounds
-        const summaryRes = await getPublicElectionSummary(slug);
-        setSummary(summaryRes);
-
-        if (!summaryRes.election) {
-          setResultsData(null);
-          setIsUnpublished(false);
-          return;
-        }
-
-        const availableRounds = summaryRes.publishedRounds;
-        if (availableRounds.length === 0) {
-          setResultsData(null);
-          setIsUnpublished(true);
-          return;
-        }
-
-        const targetRound =
-          roundOverride ?? Math.max(...availableRounds);
-        setSelectedRound(targetRound);
-
+        // Query public_results FIRST so a slugless load prioritizes the latest published
+        // election rather than being masked by a newer draft election.
         try {
           const res = await getPublicElectionResults({
-            slug: slug || summaryRes.election.slug,
-            roundNumber: targetRound,
+            ...(targetSlug ? { slug: targetSlug } : {}),
+            ...(roundOverride !== undefined ? { roundNumber: roundOverride } : {}),
           });
           setResultsData(res);
+          setSelectedRound(res.roundSummary.round_number);
           setIsUnpublished(false);
+
+          // Non-blocking summary fetch scoped to the exact published election slug
+          // for candidate portraits & nominator/seconder fallback metadata.
+          if (!options.switching) {
+            try {
+              const summaryRes = await getPublicElectionSummary(res.election.slug);
+              setSummary(summaryRes);
+            } catch {
+              // Enrichment is optional; keep certified results displayed cleanly
+            }
+          }
+          return;
         } catch (err) {
           if (err instanceof ElectionApiError && (err.status === 404 || err.status === 403)) {
+            const summaryRes = await getPublicElectionSummary(slug);
+            setSummary(summaryRes);
             setResultsData(null);
-            setIsUnpublished(true);
-          } else {
-            throw err;
+            setIsUnpublished(Boolean(summaryRes.election));
+            return;
           }
+          throw err;
         }
       } catch (err) {
         if (err instanceof ElectionApiError) {
@@ -373,7 +374,12 @@ const ElectionResultsPage: React.FC = () => {
                         role="tab"
                         aria-selected={isActive}
                         disabled={isSwitchingRound}
-                        onClick={() => loadResults(roundNum, { switching: true })}
+                        onClick={() =>
+                          loadResults(roundNum, {
+                            switching: true,
+                            electionSlug: resultsData.election.slug,
+                          })
+                        }
                         className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
                           isActive
                             ? 'bg-primary-600 text-white shadow-sm'
