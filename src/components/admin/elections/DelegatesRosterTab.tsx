@@ -58,6 +58,14 @@ type RosterFilter =
   | 'standing_committee'
   | 'missing_phone';
 
+type KycSubmissionFilter =
+  | 'all'
+  | 'submitted'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'not_started';
+
 const CATEGORY_OPTIONS: Array<{ value: OrganizationCategory; label: string }> = [
   { value: 'club', label: ORGANIZATION_CATEGORY_LABELS.club },
   { value: 'school_corporate', label: ORGANIZATION_CATEGORY_LABELS.school_corporate },
@@ -80,6 +88,7 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<RosterFilter>('all');
+  const [kycFilter, setKycFilter] = useState<KycSubmissionFilter>('all');
 
   // Add / Edit Delegate Modal
   const [isDelegateModalOpen, setIsDelegateModalOpen] = useState(false);
@@ -131,6 +140,18 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
     };
   }, [workspace.delegates, missingPhoneDelegates]);
 
+  const statusCounts = useMemo(() => {
+    const all = workspace.delegates.length;
+    const submitted = workspace.delegates.filter((d) => d.kyc_status !== 'not_started').length;
+    const pending_review = workspace.delegates.filter(
+      (d) => d.kyc_status === 'submitted' || d.kyc_status === 'partially_approved'
+    ).length;
+    const approved = workspace.delegates.filter((d) => d.kyc_status === 'approved').length;
+    const rejected = workspace.delegates.filter((d) => d.kyc_status === 'rejected').length;
+    const not_started = workspace.delegates.filter((d) => d.kyc_status === 'not_started').length;
+    return { all, submitted, pending_review, approved, rejected, not_started };
+  }, [workspace.delegates]);
+
   const filteredDelegates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return workspace.delegates.filter((d) => {
@@ -142,6 +163,17 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
       ) {
         return false;
       }
+      if (kycFilter === 'submitted' && d.kyc_status === 'not_started') return false;
+      if (
+        kycFilter === 'pending_review' &&
+        d.kyc_status !== 'submitted' &&
+        d.kyc_status !== 'partially_approved'
+      ) {
+        return false;
+      }
+      if (kycFilter === 'approved' && d.kyc_status !== 'approved') return false;
+      if (kycFilter === 'rejected' && d.kyc_status !== 'rejected') return false;
+      if (kycFilter === 'not_started' && d.kyc_status !== 'not_started') return false;
       if (!q) return true;
       return (
         d.organization_name.toLowerCase().includes(q) ||
@@ -150,7 +182,7 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
         formatPhoneDisplay(d.phone_e164).toLowerCase().includes(q)
       );
     });
-  }, [workspace.delegates, categoryFilter, searchQuery]);
+  }, [workspace.delegates, categoryFilter, kycFilter, searchQuery]);
 
   const existingOrgNamesLower = useMemo(
     () => new Set(workspace.delegates.map((d) => d.organization_name.trim().toLowerCase())),
@@ -368,7 +400,10 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setCategoryFilter('missing_phone')}
+            onClick={() => {
+              setCategoryFilter('missing_phone');
+              setKycFilter('all');
+            }}
             className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition-colors flex-shrink-0 self-start sm:self-center"
           >
             View ({missingPhoneDelegates.length})
@@ -428,28 +463,44 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
         </div>
 
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search
-              size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by organization, representative name, or phone..."
-              className="admin-input pl-9 pr-8 text-xs py-2"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                aria-label="Clear search"
-              >
-                <X size={14} />
-              </button>
-            )}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+            <div className="relative flex-1">
+              <Search
+                size={15}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by organization, representative name, or phone..."
+                className="admin-input pl-9 pr-8 text-xs py-2"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <select
+              aria-label="Filter by submission status"
+              value={kycFilter}
+              onChange={(e) => setKycFilter(e.target.value as KycSubmissionFilter)}
+              className="admin-select text-xs py-2 sm:w-52 shrink-0"
+            >
+              <option value="all">All Statuses ({statusCounts.all})</option>
+              <option value="submitted">Submitted ({statusCounts.submitted})</option>
+              <option value="pending_review">Awaiting Review ({statusCounts.pending_review})</option>
+              <option value="approved">Approved 2/2 ({statusCounts.approved})</option>
+              <option value="rejected">Rejected ({statusCounts.rejected})</option>
+              <option value="not_started">Not Started ({statusCounts.not_started})</option>
+            </select>
           </div>
 
           {canManageRoster && (
@@ -485,7 +536,7 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
         <AdminEmptyState
           icon={Users}
           title="No delegates match your filter"
-          description="Try clearing your search or selecting another category filter."
+          description="Try clearing your search or selecting another status or category filter."
         />
       ) : (
         <div className="admin-card overflow-hidden">
