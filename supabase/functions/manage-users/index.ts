@@ -959,7 +959,7 @@ Deno.serve(async (req: Request) => {
         actor_id: callerUser.id,
         actor_email: callerProfile.email,
         actor_role: callerProfile.role,
-        action: "emergency_officer_password_reset",
+        action: "emergency_electoral_officer_password_reset",
         target_id: userId,
         details: {
           severity: "high",
