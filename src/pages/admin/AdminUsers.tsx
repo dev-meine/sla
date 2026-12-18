@@ -131,6 +131,8 @@ function formatAuditAction(action: string): {
       return { label: 'Account Reactivated', variant: 'success' };
     case 'password_reset':
       return { label: 'Password Reset', variant: 'warning' };
+    case 'emergency_electoral_officer_password_reset':
+      return { label: 'Emergency Officer Password Reset', variant: 'warning' };
     case 'password_self_rotated':
       return { label: 'Password Rotated', variant: 'neutral' };
     case 'user_deleted':
@@ -145,6 +147,10 @@ function areModuleSetsEqual(a: AdminModuleKey[], b: AdminModuleKey[]): boolean {
   const setB = new Set(b);
   return a.every((item) => setB.has(item));
 }
+
+const ASSIGNABLE_STAFF_MODULES: AdminModuleKey[] = ALL_ADMIN_MODULES.filter(
+  (key) => key !== 'elections'
+);
 
 const AdminUsers: React.FC = () => {
   const { profile: currentProfile, refreshProfile } = useAdminAuth();
@@ -276,7 +282,7 @@ const AdminUsers: React.FC = () => {
         ? [...ALL_ADMIN_MODULES]
         : staff.role === 'electoral_officer'
           ? ['elections']
-          : [...staff.permissions]
+          : staff.permissions.filter((k) => k !== 'elections')
     );
     setRequirePasswordChange(staff.must_change_password);
     setFormError(null);
@@ -289,14 +295,24 @@ const AdminUsers: React.FC = () => {
       setSelectedPermissions([...ALL_ADMIN_MODULES]);
     } else if (nextRole === 'electoral_officer') {
       setSelectedPermissions(['elections']);
-    } else if (nextRole !== 'custom') {
-      setSelectedPermissions([...ROLE_PRESET_PERMISSIONS[nextRole]]);
+    } else if (nextRole === 'custom') {
+      setSelectedPermissions((prev) => prev.filter((k) => k !== 'elections'));
+    } else {
+      setSelectedPermissions(
+        ROLE_PRESET_PERMISSIONS[nextRole].filter((k) => k !== 'elections')
+      );
     }
     setFormError(null);
   };
 
   const handleToggleModule = (moduleKey: AdminModuleKey) => {
-    if (selectedRole === 'super_admin' || selectedRole === 'electoral_officer') return;
+    if (
+      selectedRole === 'super_admin' ||
+      selectedRole === 'electoral_officer' ||
+      moduleKey === 'elections'
+    ) {
+      return;
+    }
     setSelectedPermissions((prev) =>
       prev.includes(moduleKey) ? prev.filter((k) => k !== moduleKey) : [...prev, moduleKey]
     );
@@ -339,7 +355,7 @@ const AdminUsers: React.FC = () => {
         ? [...ALL_ADMIN_MODULES]
         : selectedRole === 'electoral_officer'
           ? ['elections']
-          : selectedPermissions;
+          : selectedPermissions.filter((k) => k !== 'elections');
 
     if (
       selectedRole !== 'super_admin' &&
@@ -1265,7 +1281,7 @@ const AdminUsers: React.FC = () => {
                   )}
                   <button
                     type="button"
-                    onClick={() => setSelectedPermissions([...ALL_ADMIN_MODULES])}
+                    onClick={() => setSelectedPermissions([...ASSIGNABLE_STAFF_MODULES])}
                     className="text-[11px] font-semibold text-slate-600 hover:text-slate-900"
                   >
                     Select all
@@ -1302,16 +1318,23 @@ const AdminUsers: React.FC = () => {
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     {group.items.map((mod) => {
+                      const isElectionsRestricted =
+                        mod.key === 'elections' && !isRoleModulesLocked;
                       const isChecked =
                         selectedRole === 'super_admin' ||
                         (selectedRole === 'electoral_officer'
                           ? mod.key === 'elections'
-                          : selectedPermissions.includes(mod.key));
-                      const isLocked = isRoleModulesLocked;
+                          : !isElectionsRestricted && selectedPermissions.includes(mod.key));
+                      const isLocked = isRoleModulesLocked || isElectionsRestricted;
 
                       return (
                         <label
                           key={mod.key}
+                          title={
+                            isElectionsRestricted
+                              ? 'Elections & Voting access is reserved exclusively for Super Administrators and Electoral Officers.'
+                              : undefined
+                          }
                           className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors ${
                             isChecked
                               ? 'bg-white border-primary-200 shadow-2xs'
@@ -1320,7 +1343,7 @@ const AdminUsers: React.FC = () => {
                             isLocked
                               ? isChecked
                                 ? 'cursor-default'
-                                : 'cursor-default opacity-50'
+                                : 'cursor-not-allowed opacity-50'
                               : 'cursor-pointer hover:border-primary-300'
                           }`}
                         >
@@ -1334,12 +1357,23 @@ const AdminUsers: React.FC = () => {
                           <div className="min-w-0">
                             <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 leading-tight">
                               <span className="truncate">{mod.label}</span>
-                              {selectedRole === 'electoral_officer' && mod.key === 'elections' && (
-                                <Lock size={11} className="text-primary-600 flex-shrink-0" />
+                              {((selectedRole === 'electoral_officer' &&
+                                mod.key === 'elections') ||
+                                isElectionsRestricted) && (
+                                <Lock
+                                  size={11}
+                                  className={
+                                    isElectionsRestricted
+                                      ? 'text-slate-400 flex-shrink-0'
+                                      : 'text-primary-600 flex-shrink-0'
+                                  }
+                                />
                               )}
                             </span>
                             <span className="block text-[10px] text-slate-500 leading-snug mt-0.5">
-                              {mod.description}
+                              {isElectionsRestricted
+                                ? 'Reserved exclusively for Super Admins & Electoral Officers.'
+                                : mod.description}
                             </span>
                           </div>
                         </label>

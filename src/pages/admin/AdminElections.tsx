@@ -504,7 +504,7 @@ const AdminElections: React.FC = () => {
               {/* Public Portal Quick Links */}
               <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                 <a
-                  href="/vote"
+                  href={`/vote/${election.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-primary-50 hover:border-primary-200 hover:text-primary-700 transition-colors"
@@ -514,7 +514,7 @@ const AdminElections: React.FC = () => {
                   <ExternalLink size={11} className="text-slate-400" />
                 </a>
                 <a
-                  href="/vote/observer"
+                  href={`/vote/observer/${election.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-primary-50 hover:border-primary-200 hover:text-primary-700 transition-colors"
@@ -524,7 +524,7 @@ const AdminElections: React.FC = () => {
                   <ExternalLink size={11} className="text-slate-400" />
                 </a>
                 <a
-                  href="/vote/results"
+                  href={`/vote/results/${election.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 border border-slate-200 text-slate-700 hover:bg-primary-50 hover:border-primary-200 hover:text-primary-700 transition-colors"
@@ -741,7 +741,9 @@ const AdminElections: React.FC = () => {
 
               {activeTab === 'results' && <CertifiedResultsTab workspace={workspace} />}
 
-              {activeTab === 'audit' && <ElectionAuditLogTab electionId={election.id} />}
+              {activeTab === 'audit' && (
+                <ElectionAuditLogTab key={election.id} electionId={election.id} />
+              )}
             </div>
           </>
         )}

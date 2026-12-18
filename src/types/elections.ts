@@ -716,7 +716,7 @@ export interface GenerateAccessCodesResponse {
 export interface RegenerateAccessCodePayload {
   electionId: string;
   delegateId: string;
-  reason?: string;
+  reason: string;
 }
 
 export interface RegenerateAccessCodeResponse {

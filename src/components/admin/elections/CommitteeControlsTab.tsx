@@ -104,6 +104,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   // Proposal Modal State
   const [proposeModalType, setProposeModalType] = useState<CommitteeActionType | null>(null);
   const [proposalDeadlineUtc, setProposalDeadlineUtc] = useState('');
+  const [proposalPublishRound, setProposalPublishRound] = useState<number>(1);
   const [proposalNotes, setProposalNotes] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -120,6 +121,14 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   }, [workspace.roundSummaries, election]);
 
   const isCurrentRoundPublished = Boolean(currentRoundSummary?.published_at);
+
+  const unpublishedCertifiedRounds = useMemo(
+    () =>
+      workspace.roundSummaries
+        .filter((s) => !s.published_at)
+        .sort((a, b) => a.round_number - b.round_number),
+    [workspace.roundSummaries]
+  );
 
   const tiedRacesCurrentRound = useMemo(() => {
     if (!election) return [];
@@ -196,6 +205,14 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       setProposalDeadlineUtc(toUtcDateTimeInputValue(base.toISOString()));
     } else if (actionType === 'open_voting' || actionType === 'open_runoff') {
       setProposalDeadlineUtc('');
+    } else if (actionType === 'publish_results') {
+      setProposalDeadlineUtc('');
+      const defaultRound =
+        unpublishedCertifiedRounds.find((s) => s.round_number === election.current_round)
+          ?.round_number ??
+        unpublishedCertifiedRounds[0]?.round_number ??
+        election.current_round;
+      setProposalPublishRound(defaultRound);
     } else {
       setProposalDeadlineUtc('');
     }
@@ -236,6 +253,17 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         return;
       }
       payload.runoff_race_ids = tiedRacesCurrentRound.map((r) => r.race_id);
+    }
+
+    if (proposeModalType === 'publish_results') {
+      const targetSummary = unpublishedCertifiedRounds.find(
+        (s) => s.round_number === proposalPublishRound
+      );
+      if (!targetSummary) {
+        setModalError('Select a certified round that has not been published yet.');
+        return;
+      }
+      payload.round_number = targetSummary.round_number;
     }
 
     setBusyAction(proposeModalType);
@@ -391,14 +419,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       icon: <Gavel size={16} />,
     });
   } else if (election.status === 'certified') {
-    if (currentRoundSummary && !currentRoundSummary.published_at) {
+    if (unpublishedCertifiedRounds.length > 0) {
+      const roundListLabel =
+        unpublishedCertifiedRounds.length === 1
+          ? `Round ${unpublishedCertifiedRounds[0].round_number}`
+          : unpublishedCertifiedRounds.map((s) => `Round ${s.round_number}`).join(', ');
       availableProposals.push({
         type: 'publish_results',
         title: 'Propose Publish Official Results',
-        description:
-          'Publishes certified Round ' +
-          election.current_round +
-          ' tallies and sorted receipt codes live to /vote/results.',
+        description: `Publishes certified tallies and sorted receipt codes for ${roundListLabel} live to /vote/results/${election.slug}.`,
         tone: 'success',
         icon: <Award size={16} />,
       });
@@ -495,12 +524,16 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
             Verifies <span className="font-semibold text-slate-800">Turnout = Receipts = Per-Race Ballots</span> atomically and records immutable Round {election.current_round} certification.
           </p>
         );
-      case 'publish_results':
+      case 'publish_results': {
+        const targetRound =
+          typeof p.round_number === 'number' ? p.round_number : election.current_round;
         return (
           <p className="mt-2 text-xs text-slate-600">
-            Releases certified Round {election.current_round} results and sorted ballot receipt codes publicly at <span className="font-mono text-primary-700">/vote/results</span>.
+            Releases certified Round {targetRound} results and sorted ballot receipt codes publicly at{' '}
+            <span className="font-mono text-primary-700">/vote/results/{election.slug}</span>.
           </p>
         );
+      }
       case 'purge_kyc':
         return (
           <p className="mt-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-1.5">
@@ -753,25 +786,26 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                       )}
 
                       {isOwnProposal && (
-                        <>
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-100/80 text-amber-900 border border-amber-200">
-                            <Clock size={13} />
-                            Awaiting 2nd Electoral Officer
-                          </span>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => {
-                              setModalError(null);
-                              setCancelReason('');
-                              setCancelTarget(action);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-50"
-                          >
-                            <XCircle size={14} />
-                            <span>Cancel Proposal</span>
-                          </button>
-                        </>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-100/80 text-amber-900 border border-amber-200">
+                          <Clock size={13} />
+                          Awaiting 2nd Electoral Officer
+                        </span>
+                      )}
+
+                      {isOfficer && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setModalError(null);
+                            setCancelReason('');
+                            setCancelTarget(action);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-50"
+                        >
+                          <XCircle size={14} />
+                          <span>Cancel Proposal</span>
+                        </button>
                       )}
 
                       {!isOfficer && (
@@ -1180,6 +1214,35 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                 </div>
               )}
 
+              {proposeModalType === 'publish_results' && unpublishedCertifiedRounds.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="proposal-publish-round"
+                    className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5"
+                  >
+                    Certified Round to Publish *
+                  </label>
+                  <select
+                    id="proposal-publish-round"
+                    value={proposalPublishRound}
+                    onChange={(e) => setProposalPublishRound(Number(e.target.value))}
+                    className="admin-select text-xs py-2.5"
+                  >
+                    {unpublishedCertifiedRounds.map((summary) => (
+                      <option key={summary.id} value={summary.round_number}>
+                        Round {summary.round_number} — Certified{' '}
+                        {formatDateTimeUtc(summary.certified_at)} ({summary.ballots_cast_count}{' '}
+                        ballots cast)
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Any certified round not yet published publicly can be selected for 2-of-3 release on{' '}
+                    <code className="font-mono">/vote/results/{election.slug}</code>.
+                  </p>
+                </div>
+              )}
+
               {proposeModalType === 'purge_kyc' && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2">
                   <ShieldAlert size={16} className="text-rose-600 flex-shrink-0 mt-0.5" />
@@ -1356,7 +1419,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         )}
       </ElectionDialog>
 
-      {/* Cancel Own Proposal Dialog */}
+      {/* Cancel Pending Proposal Dialog (Any Active Electoral Officer) */}
       <ElectionDialog
         isOpen={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
@@ -1367,7 +1430,9 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
           <>
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
               <h2 id="cancel-action-title" className="text-base font-bold text-slate-900 font-heading">
-                Cancel Pending Proposal
+                {cancelTarget.proposed_by === currentOfficerId
+                  ? 'Withdraw Pending Proposal'
+                  : 'Cancel Stale Pending Proposal'}
               </h2>
               <button
                 type="button"
@@ -1385,13 +1450,27 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   <p className="text-xs font-medium text-rose-800">{modalError}</p>
                 </div>
               )}
-              <p className="text-xs text-slate-600">
-                Withdraw your pending proposal for{' '}
-                <strong className="text-slate-900">
-                  {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
-                </strong>
-                ? This action is logged in the audit trail.
-              </p>
+              {cancelTarget.proposed_by === currentOfficerId ? (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Withdraw your pending proposal for{' '}
+                  <strong className="text-slate-900">
+                    {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
+                  </strong>
+                  ? This action is logged in the immutable audit trail.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Cancel the pending proposal for{' '}
+                  <strong className="text-slate-900">
+                    {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
+                  </strong>{' '}
+                  initiated by{' '}
+                  <strong className="text-slate-900">
+                    {cancelTarget.proposed_by_name || cancelTarget.proposed_by_email || 'Officer 1'}
+                  </strong>
+                  ? This clears the pending slot (for example, if the roll hash drifted, the deadline passed, or the proposer is unavailable) and is recorded in the audit trail.
+                </p>
+              )}
               <div>
                 <label
                   htmlFor="cancel-reason"
@@ -1405,7 +1484,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   maxLength={240}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g. Waiting for remaining delegate KYC review"
+                  placeholder="e.g. Approved roster changed or deadline passed"
                   className="admin-input text-xs py-2"
                 />
               </div>
@@ -1427,7 +1506,11 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   ) : (
                     <XCircle size={14} />
                   )}
-                  <span>Withdraw Proposal</span>
+                  <span>
+                    {cancelTarget.proposed_by === currentOfficerId
+                      ? 'Withdraw Proposal'
+                      : 'Cancel Proposal'}
+                  </span>
                 </button>
               </div>
             </form>

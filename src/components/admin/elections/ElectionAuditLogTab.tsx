@@ -32,16 +32,33 @@ const ACTION_FILTER_OPTIONS = [
   { value: 'committee_action_confirmed', label: 'Committee Action Confirmed (2/3)' },
   { value: 'committee_action_cancelled', label: 'Committee Action Cancelled' },
   { value: 'kyc_viewed', label: 'KYC Documents Viewed' },
-  { value: 'kyc_reviewed', label: 'KYC Reviewed (Approve / Reject)' },
-  { value: 'access_codes_generated', label: 'Access Codes Generated' },
-  { value: 'access_code_regenerated', label: 'Access Code / PIN Reset' },
-  { value: 'delegate_upserted', label: 'Delegate Created / Updated' },
+  { value: 'kyc_approved', label: 'KYC Approved' },
+  { value: 'kyc_rejected', label: 'KYC Rejected' },
+  { value: 'access_codes_batch_generated', label: 'Access Codes Batch Generated' },
+  { value: 'delegate_access_code_regenerated', label: 'Delegate Access Code Regenerated' },
+  { value: 'delegate_pin_reset_code_issued', label: 'Delegate PIN Reset Code Issued' },
+  { value: 'delegate_created', label: 'Delegate Created' },
+  { value: 'delegate_updated', label: 'Delegate Updated' },
   { value: 'delegates_bulk_imported', label: 'Delegates Bulk Imported' },
   { value: 'delegate_deleted', label: 'Delegate Deleted' },
-  { value: 'race_upserted', label: 'Position Created / Updated' },
-  { value: 'candidate_upserted', label: 'Candidate Created / Updated' },
+  { value: 'race_created', label: 'Position Created' },
+  { value: 'race_updated', label: 'Position Updated' },
+  { value: 'race_deleted', label: 'Position Deleted' },
+  { value: 'races_reordered', label: 'Positions Reordered' },
+  { value: 'candidate_created', label: 'Candidate Created' },
+  { value: 'candidate_updated', label: 'Candidate Updated' },
+  { value: 'candidate_deleted', label: 'Candidate Deleted' },
   { value: 'election_created', label: 'Election Created' },
   { value: 'election_updated', label: 'Election Updated' },
+  { value: 'delegate_access_code_verified', label: 'Delegate Access Code Verified' },
+  { value: 'delegate_activation_completed', label: 'Delegate Activation & KYC Submitted' },
+  { value: 'delegate_pin_login', label: 'Delegate PIN Login' },
+  { value: 'delegate_pin_reset_completed', label: 'Delegate PIN Reset Completed' },
+  { value: 'delegate_kyc_resubmitted', label: 'Delegate KYC Resubmitted' },
+  {
+    value: 'emergency_electoral_officer_password_reset',
+    label: 'Emergency Officer Password Reset',
+  },
 ];
 
 function formatRoleBadge(role: string): {
@@ -85,12 +102,24 @@ function summarizeDetails(details: Record<string, unknown> | null | undefined): 
 const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId }) => {
   const [logs, setLogs] = useState<ElectionAuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
-  const [actionFilter, setActionFilter] = useState('');
+  const [queryState, setQueryState] = useState<{
+    electionId: string;
+    actionFilter: string;
+    offset: number;
+  }>({
+    electionId,
+    actionFilter: '',
+    offset: 0,
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Derive effective query synchronously so electionId switches never fire a stale offset request
+  const activeActionFilter =
+    queryState.electionId === electionId ? queryState.actionFilter : '';
+  const activeOffset = queryState.electionId === electionId ? queryState.offset : 0;
 
   const loadLogs = useCallback(
     async (silent = false) => {
@@ -104,8 +133,8 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
         const res = await getElectionAuditLogs({
           electionId,
           limit: PAGE_SIZE,
-          offset,
-          actionFilter: actionFilter || undefined,
+          offset: activeOffset,
+          actionFilter: activeActionFilter || undefined,
         });
         setLogs(res.logs);
         setTotal(res.total);
@@ -116,17 +145,12 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
         setIsRefreshing(false);
       }
     },
-    [electionId, offset, actionFilter]
+    [electionId, activeOffset, activeActionFilter]
   );
 
   useEffect(() => {
     void loadLogs(false);
   }, [loadLogs]);
-
-  // Reset pagination when election or action filter changes
-  useEffect(() => {
-    setOffset(0);
-  }, [electionId, actionFilter]);
 
   const dynamicFilterOptions = useMemo(() => {
     const knownValues = new Set(ACTION_FILTER_OPTIONS.map((o) => o.value));
@@ -157,10 +181,10 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
     });
   }, [logs, searchQuery]);
 
-  const pageStart = total === 0 ? 0 : offset + 1;
-  const pageEnd = Math.min(total, offset + logs.length);
-  const hasPrev = offset > 0;
-  const hasNext = offset + PAGE_SIZE < total;
+  const pageStart = total === 0 ? 0 : activeOffset + 1;
+  const pageEnd = Math.min(total, activeOffset + logs.length);
+  const hasPrev = activeOffset > 0;
+  const hasNext = activeOffset + PAGE_SIZE < total;
 
   return (
     <div className="space-y-5">
@@ -192,10 +216,16 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
           </div>
 
           <select
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
+            value={activeActionFilter}
+            onChange={(e) =>
+              setQueryState({
+                electionId,
+                actionFilter: e.target.value,
+                offset: 0,
+              })
+            }
             aria-label="Filter by audit action"
-            className="admin-select text-xs py-2 w-auto min-w-[210px]"
+            className="admin-select text-xs py-2 w-auto min-w-[230px]"
           >
             {dynamicFilterOptions.map((opt) => (
               <option key={opt.value || 'all'} value={opt.value}>
@@ -327,7 +357,13 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
                 <button
                   type="button"
                   disabled={!hasPrev || isRefreshing}
-                  onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+                  onClick={() =>
+                    setQueryState({
+                      electionId,
+                      actionFilter: activeActionFilter,
+                      offset: Math.max(0, activeOffset - PAGE_SIZE),
+                    })
+                  }
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40"
                 >
                   <ChevronLeft size={14} />
@@ -336,7 +372,13 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
                 <button
                   type="button"
                   disabled={!hasNext || isRefreshing}
-                  onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+                  onClick={() =>
+                    setQueryState({
+                      electionId,
+                      actionFilter: activeActionFilter,
+                      offset: activeOffset + PAGE_SIZE,
+                    })
+                  }
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40"
                 >
                   <span>Next</span>

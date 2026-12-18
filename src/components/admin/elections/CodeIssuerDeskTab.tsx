@@ -75,6 +75,12 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
 }) => {
   const election = workspace.activeElection;
   const isAuthorizedIssuer = Boolean(canManageElectionCodes && workspace.canManageElectionCodes);
+  const isCodesPhaseClosed = Boolean(
+    election && (election.status === 'voting_closed' || election.status === 'certified')
+  );
+  const isRollFrozenOrVoting = Boolean(
+    election && (election.status === 'roll_frozen' || election.status === 'voting_open')
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<
@@ -99,6 +105,8 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
   const metrics = useMemo(() => {
     const unissuedReady = workspace.delegates.filter(
       (d) =>
+        !isCodesPhaseClosed &&
+        (!isRollFrozenOrVoting || d.kyc_status === 'approved') &&
         Boolean(d.phone_e164) &&
         !d.has_active_access_code &&
         !d.has_pin &&
@@ -109,7 +117,7 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
     const missingPhone = workspace.delegates.filter((d) => !d.phone_e164).length;
     const voted = workspace.delegates.filter((d) => d.has_voted_current_round).length;
     return { unissuedReady, activeCode, pinActive, missingPhone, voted };
-  }, [workspace.delegates]);
+  }, [workspace.delegates, isCodesPhaseClosed, isRollFrozenOrVoting]);
 
   const filteredDelegates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -160,10 +168,7 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
     );
   }
 
-  const voteUrl =
-    workspace.elections.length > 1
-      ? `${window.location.origin}/vote/${election.slug}`
-      : `${window.location.origin}/vote`;
+  const voteUrl = `${window.location.origin}/vote/${election.slug}`;
 
   const handleCopy = async (text: string, key: string) => {
     try {
@@ -304,16 +309,35 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
 
         <button
           type="button"
-          disabled={metrics.unissuedReady.length === 0 || isGeneratingBatch}
+          disabled={isCodesPhaseClosed || metrics.unissuedReady.length === 0 || isGeneratingBatch}
           onClick={() => setIsBatchConfirmOpen(true)}
+          title={
+            isCodesPhaseClosed
+              ? 'Access code generation is permanently disabled once voting has closed or results are certified.'
+              : undefined
+          }
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-xs disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0"
         >
           <KeyRound size={15} />
           <span>
-            Generate Codes for Unissued Delegates ({metrics.unissuedReady.length})
+            {isCodesPhaseClosed
+              ? 'Code Issuance Closed'
+              : `Generate Codes for Unissued Delegates (${metrics.unissuedReady.length})`}
           </span>
         </button>
       </div>
+
+      {isCodesPhaseClosed && (
+        <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-3">
+          <Lock size={17} className="text-slate-600 flex-shrink-0 mt-0.5" />
+          <div className="text-xs text-slate-700 leading-relaxed">
+            <strong className="text-slate-900 font-semibold">
+              Code Issuance &amp; PIN Resets Closed:
+            </strong>{' '}
+            This election is in <strong>{election.status.replace(/_/g, ' ')}</strong> status. Generating new access codes or resetting delegate PINs is disabled once voting has closed or results are certified.
+          </div>
+        </div>
+      )}
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -489,10 +513,23 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
                           <CheckCircle2 size={12} />
                           Already Voted
                         </span>
+                      ) : isCodesPhaseClosed ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                          <Lock size={11} />
+                          {election.status === 'certified' ? 'Certified — Locked' : 'Voting Closed'}
+                        </span>
                       ) : isMissingPhone ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                           <PhoneOff size={12} />
                           Missing Phone
+                        </span>
+                      ) : isRollFrozenOrVoting && d.kyc_status !== 'approved' ? (
+                        <span
+                          title="After the voter roll is frozen, only 2/2 accredited delegates may receive PIN recovery codes."
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200"
+                        >
+                          <Lock size={11} />
+                          Not Accredited
                         </span>
                       ) : isUnissued ? (
                         <button

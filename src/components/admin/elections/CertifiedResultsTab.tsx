@@ -111,7 +111,7 @@ const CertifiedResultsTab: React.FC<CertifiedResultsTabProps> = ({ workspace }) 
                   Certified internally on{' '}
                   <strong>{formatDateTimeUtc(activeSummary.certified_at)}</strong>. Confirm{' '}
                   <strong>Publish Official Results</strong> (2-of-3) in Committee Controls to release on{' '}
-                  <code className="font-mono">/vote/results</code>.
+                  <code className="font-mono">/vote/results/{election.slug}</code>.
                 </>
               )}
             </p>
@@ -134,7 +134,7 @@ const CertifiedResultsTab: React.FC<CertifiedResultsTabProps> = ({ workspace }) 
             </select>
           )}
           <a
-            href="/vote/results"
+            href={`/vote/results/${election.slug}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 shadow-2xs"
