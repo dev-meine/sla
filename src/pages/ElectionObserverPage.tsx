@@ -7,7 +7,6 @@ import {
   Clock,
   Eye,
   Loader2,
-  Lock,
   RefreshCw,
   ShieldCheck,
   Vote,
@@ -133,12 +132,6 @@ const ElectionObserverPage: React.FC = () => {
   const quorumThresholdMarkerPct =
     totalEligible > 0 ? Math.min(100, Math.round((quorumRequired / totalEligible) * 100)) : 50;
 
-  const isBallotBoxSealed =
-    election !== null &&
-    (election.status === 'voting_open' ||
-      election.status === 'voting_closed' ||
-      (election.status === 'certified' && (snapshot?.publishedRounds.length ?? 0) === 0));
-
   return (
     <VotingShell
       election={election}
@@ -179,25 +172,17 @@ const ElectionObserverPage: React.FC = () => {
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
           <Eye className="w-10 h-10 text-slate-400 mx-auto" aria-hidden="true" />
           <h2 className="text-xl font-heading font-bold text-slate-900">
-            No Active Election to Monitor
+            No Active Election
           </h2>
-          <p className="text-sm text-slate-600">
-            There is currently no active General Assembly election available for public observation.
-          </p>
         </div>
       ) : (
         <div className="space-y-6">
           {/* Observer Header & Refresh Controls */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <div className="space-y-1">
-                <h1 className="text-xl sm:text-2xl font-heading font-bold text-slate-900">
-                  {election.title}
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Read-only live turnout &amp; accreditation monitor
-                </p>
-              </div>
+              <h1 className="text-xl sm:text-2xl font-heading font-bold text-slate-900">
+                {election.title}
+              </h1>
 
               {/* Manual Refresh + Optional 15s Auto-Refresh Toggle */}
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -267,26 +252,9 @@ const ElectionObserverPage: React.FC = () => {
               </div>
 
               <span className="text-slate-400 tabular-nums">
-                Last synced: {formatClock(lastUpdatedAt)}
+                Updated: {formatClock(lastUpdatedAt)}
               </span>
             </div>
-
-            {/* Explicit Ballot Box Sealed Notice while Open / Pre-Publication */}
-            {isBallotBoxSealed && (
-              <div className="rounded-xl bg-slate-900 text-white px-4 py-3.5 flex items-start gap-3">
-                <Lock className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <div className="text-xs sm:text-sm leading-relaxed">
-                  <p className="font-bold text-white">
-                    Ballot Box Sealed — Zero Interim Vote Tallies Exposed
-                  </p>
-                  <p className="text-slate-300 mt-0.5">
-                    Only aggregate accreditation and turnout figures are displayed while voting is
-                    active or awaiting certification. Individual choices remain cryptographically
-                    sealed until two independent Electoral Officers unseal and certify the round.
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Live Quorum & Accreditation Progress Cards */}
@@ -300,12 +268,8 @@ const ElectionObserverPage: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-base font-heading font-bold text-slate-900">
-                      Quorum &amp; Ballot Turnout
+                      Turnout &amp; Quorum
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Round {election.current_round} · {election.quorum_percentage}% constitutional
-                      threshold
-                    </p>
                   </div>
                 </div>
 
@@ -372,11 +336,8 @@ const ElectionObserverPage: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-base font-heading font-bold text-slate-900">
-                      Delegate Accreditation (2/2)
+                      Accreditation
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Dual Electoral Officer KYC verification
-                    </p>
                   </div>
                 </div>
 
@@ -492,10 +453,7 @@ const ElectionObserverPage: React.FC = () => {
             </div>
 
             {snapshot.milestones.length === 0 ? (
-              <p className="text-xs sm:text-sm text-slate-500">
-                Governance checkpoints will appear here automatically as the Electoral Committee
-                executes 2-of-3 transitions.
-              </p>
+              <p className="text-xs text-slate-500">No milestones yet.</p>
             ) : (
               <ol className="relative border-l-2 border-slate-200 ml-2.5 space-y-4 pl-5">
                 {snapshot.milestones.map((milestone, idx) => (

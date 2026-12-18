@@ -240,7 +240,7 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
         <div className="flex items-center justify-between md:justify-end gap-2.5">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
             <Shield size={13} className="text-primary-600" />
-            Append-Only Log ({total} events)
+            {total} events
           </span>
           <button
             type="button"
@@ -264,13 +264,13 @@ const ElectionAuditLogTab: React.FC<ElectionAuditLogTabProps> = ({ electionId })
       {isLoading ? (
         <div className="admin-card p-12 flex flex-col items-center justify-center text-center">
           <Loader2 size={24} className="animate-spin text-primary-600 mb-2" />
-          <p className="text-xs font-semibold text-slate-600">Loading immutable audit log...</p>
+          <p className="text-xs font-medium text-slate-600">Loading audit log...</p>
         </div>
       ) : filteredLogs.length === 0 ? (
         <AdminEmptyState
           icon={History}
-          title="No audit events found"
-          description="Governance transitions, KYC inspections, code issuances, and roster updates will appear here chronologically."
+          title="No audit events"
+          description=""
         />
       ) : (
         <div className="admin-card overflow-hidden">

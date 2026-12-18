@@ -6,10 +6,8 @@ import {
   ExternalLink,
   Eye,
   Loader2,
-  Lock,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   UserCheck,
   X,
   XCircle,
@@ -255,31 +253,17 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Role Restriction Notice for Super Admins */}
-      {!isOfficer && (
-        <div className="p-4 rounded-xl bg-primary-50/80 border border-primary-200 flex items-start gap-3">
-          <Lock size={17} className="text-primary-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-primary-950 leading-relaxed">
-            <strong className="font-bold">
-              ID &amp; Selfie inspection is restricted to Electoral Officers.
-            </strong>{' '}
-            Super Administrators can monitor delegate accreditation progress counts and status below, while private government ID cards, live selfies, and 2-of-3 KYC approve/reject decisions remain strictly restricted to independent Electoral Officers.
-          </div>
-        </div>
-      )}
-
       {/* Officer Phase Notice */}
       {isOfficer && election.status !== 'registration_open' && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3">
-          <AlertCircle size={17} className="text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-amber-900 leading-relaxed">
-            <strong className="font-semibold">KYC Decisions Paused:</strong>{' '}
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs text-amber-900">
+          <AlertCircle size={15} className="text-amber-600 flex-shrink-0" />
+          <span>
             {election.status === 'draft'
-              ? 'Open Registration (2-of-3) in Committee Controls before delegates can submit KYC for review.'
+              ? 'Open Registration before reviewing KYC.'
               : election.kyc_purged_at
-                ? `KYC documents were permanently purged on ${formatDateTimeUtc(election.kyc_purged_at)}.`
-                : 'Voter roll is frozen — KYC approvals and rejections are only permitted while Registration is open.'}
-          </div>
+                ? `KYC documents purged on ${formatDateTimeUtc(election.kyc_purged_at)}.`
+                : 'KYC review closed (voter roll frozen).'}
+          </span>
         </div>
       )}
 
@@ -369,14 +353,10 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
           icon={UserCheck}
           title={
             filter === 'needs_your_approval'
-              ? 'All caught up!'
-              : 'No delegates in this KYC stage'
+              ? 'All caught up'
+              : 'No delegates here'
           }
-          description={
-            filter === 'needs_your_approval'
-              ? 'No delegate submissions currently require your Electoral Officer KYC review.'
-              : 'Switch tabs above to inspect other accreditation stages.'
-          }
+          description=""
         />
       ) : (
         <div className="admin-card overflow-hidden">
@@ -627,9 +607,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
               {isLoadingUrls ? (
                 <div className="py-16 flex flex-col items-center justify-center text-center rounded-xl border border-slate-200 bg-slate-50">
                   <Loader2 size={24} className="animate-spin text-primary-600 mb-2" />
-                  <p className="text-xs font-semibold text-slate-600">
-                    Generating audited 60-second signed document URLs...
-                  </p>
+                  <p className="text-xs font-medium text-slate-600">Loading documents...</p>
                 </div>
               ) : signedUrls && secondsRemaining > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -758,12 +736,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
               )}
 
               {/* Decision Action Bar */}
-              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                  <ShieldCheck size={14} className="text-primary-600 flex-shrink-0" />
-                  Document views and KYC decisions are permanently recorded in the audit log.
-                </p>
-
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
                   {canActOnInspectDelegate ? (
                     <>

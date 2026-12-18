@@ -15,7 +15,6 @@ import {
   Play,
   RefreshCw,
   Search,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Square,
@@ -347,7 +346,6 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   const availableProposals: Array<{
     type: CommitteeActionType;
     title: string;
-    description: string;
     tone: 'primary' | 'warning' | 'danger' | 'success';
     icon: React.ReactNode;
     disabledReason?: string;
@@ -356,37 +354,31 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   if (election.status === 'draft') {
     availableProposals.push({
       type: 'open_registration',
-      title: 'Propose Open Registration',
-      description:
-        'Locks positions & nominees permanently and opens delegate KYC accreditation & PIN setup.',
+      title: 'Open Registration',
       tone: 'primary',
       icon: <Play size={16} />,
       disabledReason:
         activeOfficers.length < 2
-          ? 'Requires at least 2 active Electoral Officers with rotated passwords.'
+          ? 'Requires at least 2 active Electoral Officers.'
           : workspace.races.length < 1
-            ? 'At least 1 election position must be configured first.'
+            ? 'Add at least 1 position first.'
             : undefined,
     });
   } else if (election.status === 'registration_open') {
     availableProposals.push({
       type: 'freeze_roll',
-      title: 'Propose Freeze Voter Roll',
-      description:
-        'Snapshots the cryptographic SHA-256 hash of 2/2 accredited delegates and permanently locks the voter roll.',
+      title: 'Freeze Voter Roll',
       tone: 'warning',
       icon: <Lock size={16} />,
       disabledReason:
         workspace.turnout.accreditedCount < 1
-          ? 'At least 1 delegate must achieve 2/2 KYC accreditation before freezing the roll.'
+          ? 'Requires at least 1 approved (2/2) delegate.'
           : undefined,
     });
   } else if (election.status === 'roll_frozen') {
     availableProposals.push({
       type: 'open_voting',
-      title: 'Propose Open Voting',
-      description:
-        'Opens the secret ballot box for accredited delegates with an optional UTC/GMT closing deadline.',
+      title: 'Open Voting',
       tone: 'success',
       icon: <Play size={16} />,
     });
@@ -394,17 +386,13 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
     availableProposals.push(
       {
         type: 'extend_voting_window',
-        title: 'Propose Extend Voting Window',
-        description:
-          'Extends the UTC/GMT closing deadline if delegates experience connectivity delays.',
+        title: 'Extend Voting Window',
         tone: 'primary',
         icon: <Clock size={16} />,
       },
       {
         type: 'close_voting',
-        title: 'Propose Close Voting',
-        description:
-          'Atomically seals voting (allowing in-flight submissions to complete cleanly) so results can be unsealed.',
+        title: 'Close Voting',
         tone: 'danger',
         icon: <Square size={16} />,
       }
@@ -412,22 +400,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   } else if (election.status === 'voting_closed') {
     availableProposals.push({
       type: 'unseal_and_certify',
-      title: 'Propose Unseal & Certify Results',
-      description:
-        'Runs strict mathematical reconciliation (Turnout = Receipts = Ballots) and writes immutable certified results.',
+      title: 'Unseal & Certify Results',
       tone: 'success',
       icon: <Gavel size={16} />,
     });
   } else if (election.status === 'certified') {
     if (unpublishedCertifiedRounds.length > 0) {
-      const roundListLabel =
-        unpublishedCertifiedRounds.length === 1
-          ? `Round ${unpublishedCertifiedRounds[0].round_number}`
-          : unpublishedCertifiedRounds.map((s) => `Round ${s.round_number}`).join(', ');
       availableProposals.push({
         type: 'publish_results',
-        title: 'Propose Publish Official Results',
-        description: `Publishes certified tallies and sorted receipt codes for ${roundListLabel} live to /vote/results/${election.slug}.`,
+        title: 'Publish Official Results',
         tone: 'success',
         icon: <Award size={16} />,
       });
@@ -435,8 +416,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
     if (tiedRacesCurrentRound.length > 0) {
       availableProposals.push({
         type: 'open_runoff',
-        title: 'Propose Open Tie-Breaker Runoff',
-        description: `Opens Round ${election.current_round + 1} exclusively for ${tiedRacesCurrentRound.length} tied position(s).`,
+        title: `Open Runoff (Round ${election.current_round + 1})`,
         tone: 'warning',
         icon: <RefreshCw size={16} />,
       });
@@ -444,9 +424,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
     if (!election.kyc_purged_at) {
       availableProposals.push({
         type: 'purge_kyc',
-        title: 'Propose Purge KYC Documents',
-        description:
-          'Permanently deletes all uploaded government ID cards & selfies from private election-kyc storage.',
+        title: 'Purge KYC Documents',
         tone: 'danger',
         icon: <Trash2 size={16} />,
       });
@@ -462,24 +440,16 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
             ? p.approved_count
             : workspace.turnout.accreditedCount;
         const snapUnverified = Math.max(0, workspace.turnout.totalEligible - snapApproved);
-        const hash = typeof p.approved_delegate_ids_hash === 'string' ? p.approved_delegate_ids_hash : null;
         return (
-          <div className="mt-2.5 space-y-1.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                {snapApproved} Accredited (2/2)
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+              {snapApproved} Accredited (2/2)
+            </span>
+            {snapUnverified > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                <AlertTriangle size={12} />
+                {snapUnverified} unverified excluded
               </span>
-              {snapUnverified > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                  <AlertTriangle size={12} />
-                  {snapUnverified} unverified delegate(s) will be excluded from voting
-                </span>
-              )}
-            </div>
-            {hash && (
-              <p className="text-[11px] text-slate-500 font-mono">
-                Roll SHA-256 snapshot: {hash.slice(0, 16)}…{hash.slice(-8)}
-              </p>
             )}
           </div>
         );
@@ -519,18 +489,13 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         );
       }
       case 'unseal_and_certify':
-        return (
-          <p className="mt-2 text-xs text-slate-600">
-            Verifies <span className="font-semibold text-slate-800">Turnout = Receipts = Per-Race Ballots</span> atomically and records immutable Round {election.current_round} certification.
-          </p>
-        );
+        return null;
       case 'publish_results': {
         const targetRound =
           typeof p.round_number === 'number' ? p.round_number : election.current_round;
         return (
           <p className="mt-2 text-xs text-slate-600">
-            Releases certified Round {targetRound} results and sorted ballot receipt codes publicly at{' '}
-            <span className="font-mono text-primary-700">/vote/results/{election.slug}</span>.
+            Round {targetRound} → <span className="font-mono text-primary-700">/vote/results/{election.slug}</span>
           </p>
         );
       }
@@ -538,7 +503,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         return (
           <p className="mt-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 inline-flex items-center gap-1.5">
             <AlertTriangle size={13} />
-            Irreversible: permanently deletes all delegate ID cards &amp; selfies from private storage.
+            Permanently deletes all uploaded delegate IDs &amp; selfies.
           </p>
         );
       default:
@@ -566,14 +531,9 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       {/* Visual Election Lifecycle Stepper */}
       <div className="admin-card p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-heading">
-              Election Lifecycle &amp; 2-of-3 Governance
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Every state transition requires independent proposal and confirmation by two distinct Electoral Officers.
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-heading">
+            Election Stage
+          </h2>
           <div className="flex items-center gap-2 text-xs">
             <AdminBadge variant="info" size="sm">
               Round {election.current_round}
@@ -698,21 +658,11 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
             <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center">
               <Gavel size={16} />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 font-heading">
-                Pending 2-of-3 Proposals
-              </h3>
-              <p className="text-xs text-slate-500">
-                Proposals initiated by one Electoral Officer awaiting independent 2nd officer sign-off.
-              </p>
-            </div>
+            <h3 className="text-sm font-bold text-slate-900 font-heading">
+              Pending Proposals
+            </h3>
           </div>
           <div className="flex items-center gap-2">
-            {!isOfficer && (
-              <AdminBadge variant="info" size="sm">
-                Electoral Committee Only (2-of-3)
-              </AdminBadge>
-            )}
             <AdminBadge variant={pendingActions.length > 0 ? 'warning' : 'neutral'} size="sm">
               {pendingActions.length} Pending
             </AdminBadge>
@@ -721,13 +671,8 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
 
         <div className="p-5">
           {pendingActions.length === 0 ? (
-            <div className="py-6 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40">
-              <p className="text-xs font-semibold text-slate-700">No pending committee proposals</p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {isOfficer
-                  ? 'Use the lifecycle controls below to propose the next governance transition.'
-                  : 'Pending 2-of-3 transitions initiated by Electoral Officers will appear here in real time.'}
-              </p>
+            <div className="py-5 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40">
+              <p className="text-xs font-medium text-slate-500">No pending proposals</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -826,28 +771,20 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       {/* Action Proposal Controls */}
       <div className="admin-card p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 font-heading">
-              Electoral Committee Lifecycle Actions
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Actions available for the current phase (<strong>{election.status.replace(/_/g, ' ')}</strong>).
-            </p>
-          </div>
+          <h3 className="text-sm font-bold text-slate-900 font-heading">
+            Committee Actions
+          </h3>
           {!isOfficer && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-              <Shield size={12} className="text-primary-600" />
-              Read-Only Transparency View · Electoral Committee Only (2-of-3)
-            </span>
+            <AdminBadge variant="neutral" size="sm">
+              Electoral Officers Only
+            </AdminBadge>
           )}
         </div>
 
         {availableProposals.length === 0 ? (
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 flex items-center gap-2.5">
             <CheckCircle2 size={16} className="text-accent-600 flex-shrink-0" />
-            <span>
-              All lifecycle transitions for Round {election.current_round} are complete (results certified, published, and KYC purged).
-            </span>
+            <span>Round {election.current_round} complete.</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -867,10 +804,10 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
               return (
                 <div
                   key={item.type}
-                  className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/40 flex flex-col justify-between gap-4"
+                  className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/40 flex flex-col justify-between gap-3"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
                       <h4 className="text-sm font-bold text-slate-900 font-heading leading-snug">
                         {item.title}
                       </h4>
@@ -880,16 +817,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                         </AdminBadge>
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{item.description}</p>
 
                     {item.type === 'freeze_roll' && unverifiedCount > 0 && (
-                      <p className="mt-2 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
-                        Note: {unverifiedCount} of {workspace.turnout.totalEligible} eligible delegate(s) are not yet 2/2 accredited.
+                      <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
+                        {unverifiedCount} of {workspace.turnout.totalEligible} delegate(s) not yet approved.
                       </p>
                     )}
 
                     {item.disabledReason && isOfficer && !alreadyPending && (
-                      <p className="mt-2 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200/80 rounded-lg px-2.5 py-1.5">
+                      <p className="text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200/80 rounded-lg px-2.5 py-1.5">
                         {item.disabledReason}
                       </p>
                     )}
@@ -906,8 +842,8 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                       {!isOfficer
                         ? 'Electoral Officer Only'
                         : alreadyPending
-                          ? 'Proposal Pending Sign-Off'
-                          : item.title}
+                          ? 'Pending Sign-Off'
+                          : `Propose ${item.title}`}
                     </span>
                   </button>
                 </div>
@@ -921,38 +857,17 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       <div className="admin-card overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-slate-200/80 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 font-heading">
-                Live Turnout Monitor — Round {workspace.turnout.roundNumber}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Tracks accredited delegate participation (WHO voted) with zero access to vote choices.
-              </p>
-            </div>
+            <h3 className="text-base font-bold text-slate-900 font-heading">
+              Turnout — Round {workspace.turnout.roundNumber}
+            </h3>
             <div className="flex flex-wrap items-center gap-2">
               <AdminBadge variant={workspace.turnout.quorumMet ? 'success' : 'warning'} size="md">
                 {workspace.turnout.quorumMet
                   ? `Quorum Met (${workspace.turnout.ballotsCast}/${workspace.turnout.quorumRequired})`
                   : `${Math.max(0, workspace.turnout.quorumRequired - workspace.turnout.ballotsCast)} More Needed for Quorum`}
               </AdminBadge>
-              {(election.status === 'voting_open' || election.status === 'voting_closed') && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-900 text-white">
-                  <Lock size={12} className="text-secondary-400" />
-                  Ballot Box Sealed
-                </span>
-              )}
             </div>
           </div>
-
-          {(election.status === 'voting_open' || election.status === 'voting_closed') && (
-            <div className="p-3.5 rounded-xl bg-slate-900 text-slate-100 flex items-start gap-3">
-              <ShieldCheck size={18} className="text-secondary-400 flex-shrink-0 mt-0.5" />
-              <div className="text-xs leading-relaxed">
-                <strong className="text-white font-semibold">Ballot Box Cryptographically Sealed:</strong>{' '}
-                Secret ballot choices live strictly in the unexposed <code className="text-secondary-300">app_private</code> schema with zero delegate identifiers. No interim counts or individual selections can be viewed until 2-of-3 Electoral Officers unseal and certify results after voting closes.
-              </div>
-            </div>
-          )}
 
           {/* Quorum & Turnout Progress Bar */}
           <div className="space-y-2">
@@ -1085,14 +1000,9 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
             <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
               <History size={16} />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 font-heading">
-                Committee Proposal &amp; Sign-Off History
-              </h3>
-              <p className="text-xs text-slate-500">
-                Record of executed, cancelled, and superseded 2-of-3 governance transitions ({pastActions.length})
-              </p>
-            </div>
+            <h3 className="text-sm font-bold text-slate-900 font-heading">
+              Action History ({pastActions.length})
+            </h3>
           </div>
           {showHistory ? <ChevronUp size={18} className="text-slate-400" /> : <ChevronDown size={18} className="text-slate-400" />}
         </button>
@@ -1157,14 +1067,9 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         {proposeModalType && (
           <>
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <div>
-                <h2 id="propose-action-title" className="text-base font-bold text-slate-900 font-heading">
-                  {COMMITTEE_ACTION_LABELS[proposeModalType]}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Initiates 1st Electoral Officer sign-off (requires a 2nd officer to confirm).
-                </p>
-              </div>
+              <h2 id="propose-action-title" className="text-base font-bold text-slate-900 font-heading">
+                {COMMITTEE_ACTION_LABELS[proposeModalType]}
+              </h2>
               <button
                 type="button"
                 onClick={() => setProposeModalType(null)}
@@ -1246,9 +1151,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
               {proposeModalType === 'purge_kyc' && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-start gap-2">
                   <ShieldAlert size={16} className="text-rose-600 flex-shrink-0 mt-0.5" />
-                  <p>
-                    Once confirmed by a 2nd Electoral Officer, all delegate government ID cards and selfies stored in the private <code className="font-mono">election-kyc</code> bucket will be permanently deleted. Audit logs and certified results remain intact.
-                  </p>
+                  <p>Permanently deletes all uploaded delegate ID cards and selfies.</p>
                 </div>
               )}
 
@@ -1339,14 +1242,9 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         {confirmTarget && (
           <>
             <div className="px-6 py-4 border-b border-slate-200 bg-primary-50/60 flex items-center justify-between">
-              <div>
-                <h2 id="confirm-action-title" className="text-base font-bold text-slate-900 font-heading">
-                  Confirm 2nd Officer Sign-Off
-                </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Executing this completes 2-of-3 Electoral Committee authorization immediately.
-                </p>
-              </div>
+              <h2 id="confirm-action-title" className="text-base font-bold text-slate-900 font-heading">
+                Confirm 2nd Officer Sign-Off
+              </h2>
               <button
                 type="button"
                 onClick={() => setConfirmTarget(null)}
@@ -1450,27 +1348,13 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   <p className="text-xs font-medium text-rose-800">{modalError}</p>
                 </div>
               )}
-              {cancelTarget.proposed_by === currentOfficerId ? (
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Withdraw your pending proposal for{' '}
-                  <strong className="text-slate-900">
-                    {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
-                  </strong>
-                  ? This action is logged in the immutable audit trail.
-                </p>
-              ) : (
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Cancel the pending proposal for{' '}
-                  <strong className="text-slate-900">
-                    {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
-                  </strong>{' '}
-                  initiated by{' '}
-                  <strong className="text-slate-900">
-                    {cancelTarget.proposed_by_name || cancelTarget.proposed_by_email || 'Officer 1'}
-                  </strong>
-                  ? This clears the pending slot (for example, if the roll hash drifted, the deadline passed, or the proposer is unavailable) and is recorded in the audit trail.
-                </p>
-              )}
+              <p className="text-xs text-slate-600">
+                {cancelTarget.proposed_by === currentOfficerId ? 'Withdraw' : 'Cancel'} pending{' '}
+                <strong className="text-slate-900">
+                  {COMMITTEE_ACTION_LABELS[cancelTarget.action_type]}
+                </strong>{' '}
+                proposal?
+              </p>
               <div>
                 <label
                   htmlFor="cancel-reason"

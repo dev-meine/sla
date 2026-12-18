@@ -387,53 +387,32 @@ const ElectionSetupTab: React.FC<ElectionSetupTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Lock / Role Banner */}
-      {!canEdit ? (
-        <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-3">
-          <Lock size={17} className="text-slate-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-700 leading-relaxed">
-            {election.status !== 'draft' ? (
-              <>
-                <strong className="text-slate-900 font-semibold">
-                  Positions &amp; Candidates Permanently Locked ({ELECTION_STATUS_LABELS[election.status]}):
-                </strong>{' '}
-                Ballot structure and nominee profiles are frozen read-only once an election leaves Draft to preserve constitutional integrity.
-              </>
-            ) : (
-              <>
-                <strong className="text-slate-900 font-semibold">
-                  Read-Only Governance View:
-                </strong>{' '}
-                Electoral Officers inspect positions and nominees read-only. Only Super Administrators may edit positions and nominees while the election is in Draft.
-              </>
-            )}
-          </div>
+      {/* Top Bar */}
+      {canEdit ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={openSettingsModal}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+          >
+            <SlidersHorizontal size={14} />
+            <span>Election Settings</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAddRaceModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-xs"
+          >
+            <Plus size={14} />
+            <span>Add Position</span>
+          </button>
         </div>
-      ) : (
-        <div className="admin-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-slate-600">
-            <strong className="text-slate-900">Draft Mode Active:</strong> Configure positions, ordering, seats, and candidate portraits. Everything locks permanently once 2-of-3 Electoral Officers open registration.
-          </div>
-          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={openSettingsModal}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
-            >
-              <SlidersHorizontal size={14} />
-              <span>Election Settings</span>
-            </button>
-            <button
-              type="button"
-              onClick={openAddRaceModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-xs"
-            >
-              <Plus size={14} />
-              <span>Add Position</span>
-            </button>
-          </div>
+      ) : election.status !== 'draft' ? (
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-600">
+          <Lock size={13} />
+          <span>Locked ({ELECTION_STATUS_LABELS[election.status]})</span>
         </div>
-      )}
+      ) : null}
 
       {/* Positions & Nominees List */}
       {sortedRaces.length === 0 ? (
@@ -667,7 +646,7 @@ const ElectionSetupTab: React.FC<ElectionSetupTabProps> = ({
       {election.other_appointments && election.other_appointments.length > 0 && (
         <div className="admin-card p-5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-            Other Congress Appointments (Informational — Displayed on Official Results)
+            Other Congress Appointments
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {election.other_appointments.map((item) => (

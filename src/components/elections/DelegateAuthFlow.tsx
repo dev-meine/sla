@@ -762,7 +762,7 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
           </div>
 
           <p className="text-xs text-slate-500">
-            You will create your 6-digit Voting PIN after two Electoral Officers verify your ID.
+            You will create your Voting PIN after your ID is approved.
           </p>
 
           {uploadStage && (
@@ -853,11 +853,6 @@ const DelegateAuthFlow: React.FC<DelegateAuthFlowProps> = ({
         </div>
 
         <form onSubmit={handleSaveVotingPin} className="space-y-4" noValidate>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Choose a private 6-digit PIN to sign in and cast your ballot. Your one-time access code
-            will expire once your PIN is saved.
-          </p>
-
           <div className="space-y-3.5">
             <div>
               <label

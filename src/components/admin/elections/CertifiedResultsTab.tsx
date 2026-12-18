@@ -60,8 +60,8 @@ const CertifiedResultsTab: React.FC<CertifiedResultsTabProps> = ({ workspace }) 
     return (
       <AdminEmptyState
         icon={Lock}
-        title="Ballot Results Not Yet Certified"
-        description="Vote tallies remain mathematically sealed until 2-of-3 Electoral Officers close voting and execute Unseal & Certify Results in the Committee Controls tab."
+        title="Results Not Certified Yet"
+        description="Results will appear here after certification."
       />
     );
   }
@@ -99,20 +99,15 @@ const CertifiedResultsTab: React.FC<CertifiedResultsTabProps> = ({ workspace }) 
                 {isPublished ? 'Publicly Published' : 'Not Yet Published'}
               </AdminBadge>
             </div>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            <p className="text-xs text-slate-500 mt-1">
               {isPublished ? (
                 <>
-                  Published on <strong>{formatDateTimeUtc(activeSummary.published_at)}</strong> by{' '}
-                  <strong>{activeSummary.published_by_1_name || 'Officer 1'}</strong> &amp;{' '}
-                  <strong>{activeSummary.published_by_2_name || 'Officer 2'}</strong>.
+                  Published {formatDateTimeUtc(activeSummary.published_at)} ·{' '}
+                  {activeSummary.published_by_1_name || 'Officer 1'} &amp;{' '}
+                  {activeSummary.published_by_2_name || 'Officer 2'}
                 </>
               ) : (
-                <>
-                  Certified internally on{' '}
-                  <strong>{formatDateTimeUtc(activeSummary.certified_at)}</strong>. Confirm{' '}
-                  <strong>Publish Official Results</strong> (2-of-3) in Committee Controls to release on{' '}
-                  <code className="font-mono">/vote/results/{election.slug}</code>.
-                </>
+                <>Certified {formatDateTimeUtc(activeSummary.certified_at)} · Not yet published</>
               )}
             </p>
           </div>

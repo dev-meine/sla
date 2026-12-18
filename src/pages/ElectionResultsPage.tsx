@@ -306,18 +306,13 @@ const ElectionResultsPage: React.FC = () => {
             <Clock className="w-7 h-7" aria-hidden="true" />
           </div>
 
-          <div className="max-w-lg mx-auto space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-600">
+          <div className="max-w-md mx-auto space-y-1.5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-primary-600">
               {election.title} · {ELECTION_STATUS_LABELS[election.status]}
             </p>
-            <h2 className="text-xl sm:text-2xl font-heading font-bold text-slate-900">
-              Results Awaiting Official Publication
+            <h2 className="text-xl font-heading font-bold text-slate-900">
+              Results Not Published Yet
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Official certified results have not yet been published by the Electoral Committee.
-              Under SLA electoral governance, two independent Electoral Officers must close voting,
-              unseal and verify ballot box reconciliation, and publish the official certificate.
-            </p>
           </div>
 
           <div className="flex items-center justify-center pt-1">
@@ -824,12 +819,10 @@ const ElectionResultsPage: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                  Public Ballot Receipt Verifier
+                  Ballot Receipt Verifier
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                  Enter your one-time <span className="font-mono font-semibold">SLA-XXXX-XXXX</span>{' '}
-                  receipt code to confirm your anonymous ballot is included in the certified Round{' '}
-                  {resultsData.roundSummary.round_number} ballot box.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Enter your receipt code (<span className="font-mono">SLA-XXXX-XXXX</span>) to confirm your ballot was counted.
                 </p>
               </div>
             </div>
@@ -981,10 +974,6 @@ const ElectionResultsPage: React.FC = () => {
                     <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                       Other Congress Appointments
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Recorded for Elective General Assembly reference (non-ballot statutory
-                      appointments).
-                    </p>
                   </div>
                 </div>
               </div>

@@ -348,45 +348,30 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Lock / Permissions Banner */}
-      {!isPreFreeze ? (
-        <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-3">
-          <Lock size={17} className="text-slate-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-700 leading-relaxed">
-            <strong className="text-slate-900 font-semibold">
-              Voter Roll Permanently Frozen ({ELECTION_STATUS_LABELS[election.status]}):
-            </strong>{' '}
-            The delegate roster is locked read-only. No delegates may be added, edited, or removed after the Electoral Committee freezes the roll.
-          </div>
+      {/* Lock Indicator */}
+      {!isPreFreeze && (
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-600">
+          <Lock size={13} />
+          <span>Voter roll locked ({ELECTION_STATUS_LABELS[election.status]})</span>
         </div>
-      ) : !isSuperAdmin ? (
-        <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-3">
-          <Lock size={17} className="text-slate-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-700 leading-relaxed">
-            <strong className="text-slate-900 font-semibold">Read-Only Roster View:</strong>{' '}
-            Electoral Officers inspect the eligible roster read-only. Super Administrators manage delegate records and phone numbers prior to roll freeze.
-          </div>
-        </div>
-      ) : null}
+      )}
 
       {/* Missing Phone Numbers Callout */}
       {missingPhoneDelegates.length > 0 && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle size={17} className="text-amber-600 flex-shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-900 leading-relaxed">
-              <strong className="font-bold">
-                {missingPhoneDelegates.length} delegate(s) missing phone numbers:
-              </strong>{' '}
-              {missingPhoneDelegates.map((d) => d.organization_name).join(', ')}. Access codes cannot be generated until valid phone numbers are added before roll freeze.
-            </div>
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-amber-900">
+            <AlertTriangle size={15} className="text-amber-600 flex-shrink-0" />
+            <span>
+              <strong>{missingPhoneDelegates.length} missing phone:</strong>{' '}
+              {missingPhoneDelegates.map((d) => d.organization_name).join(', ')}
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setCategoryFilter('missing_phone')}
             className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition-colors flex-shrink-0 self-start sm:self-center"
           >
-            Show Missing Phones ({missingPhoneDelegates.length})
+            View ({missingPhoneDelegates.length})
           </button>
         </div>
       )}
@@ -657,14 +642,9 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
         maxWidthClass="max-w-lg"
       >
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-          <div>
-            <h2 id="delegate-dialog-title" className="text-base font-bold text-slate-900 font-heading">
-              {editingDelegate ? 'Edit Voting Delegate' : 'Add Voting Delegate'}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              One accredited voting delegate per member organization.
-            </p>
-          </div>
+          <h2 id="delegate-dialog-title" className="text-base font-bold text-slate-900 font-heading">
+            {editingDelegate ? 'Edit Delegate' : 'Add Delegate'}
+          </h2>
           <button
             type="button"
             onClick={() => setIsDelegateModalOpen(false)}
@@ -761,18 +741,18 @@ const DelegatesRosterTab: React.FC<DelegatesRosterTabProps> = ({
               normalizedPhonePreview ? (
                 <p className="mt-1.5 text-[11px] font-medium text-emerald-700 flex items-center gap-1">
                   <CheckCircle2 size={12} />
-                  Normalized E.164: <strong className="font-mono">{formatPhoneDisplay(normalizedPhonePreview)}</strong> ({normalizedPhonePreview})
+                  {formatPhoneDisplay(normalizedPhonePreview)}
                 </p>
               ) : (
                 <p className="mt-1.5 text-[11px] font-medium text-rose-600 flex items-center gap-1">
                   <AlertCircle size={12} />
-                  Invalid phone format. Enter 8–9 Sierra Leone local digits (076…) or full +country code.
+                  Invalid phone number.
                 </p>
               )
             ) : (
               <p className="mt-1.5 text-[11px] text-amber-700 flex items-center gap-1">
                 <KeyRound size={12} />
-                Leave blank only if contact is pending; access code issuance requires a valid phone number.
+                Phone required before generating access code.
               </p>
             )}
           </div>

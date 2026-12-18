@@ -11,7 +11,6 @@ import {
   Lock,
   MinusCircle,
   Printer,
-  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
@@ -475,31 +474,17 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3 text-xs sm:text-sm text-amber-950">
-                <Lock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
-                <div className="space-y-1.5 leading-relaxed">
-                  <p className="font-semibold">
-                    Save or screenshot this receipt code now — it is shown once only.
-                  </p>
-                  <p className="text-amber-900">
-                    To protect the constitutional secret ballot (Art. 14a–b), this receipt code is
-                    not stored against your name or linked to how you voted, and cannot be retrieved
-                    again once you leave this page. When official results are published, enter this
-                    code on the <span className="font-semibold">Official Results</span> page to
-                    independently confirm your ballot was counted in the certified box.
-                  </p>
-                </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-950">
+                <Lock className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                <p className="font-medium">
+                  Save or screenshot this receipt code now — it is shown once only.
+                </p>
               </div>
             </>
           ) : (
-            <div className="rounded-xl bg-primary-50 border border-primary-200 p-5 space-y-2 text-sm text-primary-950">
-              <p className="font-semibold text-base">
-                Your ballot for Round {receiptResult.roundNumber} was already recorded safely.
-              </p>
-              <p className="text-primary-900 leading-relaxed">
-                If your connection dropped right as you submitted, your original ballot succeeded and
-                has been counted once. Because receipt codes are unlinkable to voter accounts for
-                ballot secrecy, a previously issued receipt code cannot be re-displayed on retry.
+            <div className="rounded-xl bg-primary-50 border border-primary-200 p-4 text-sm text-primary-950">
+              <p className="font-semibold">
+                Your ballot for Round {receiptResult.roundNumber} has already been recorded.
               </p>
             </div>
           )}
@@ -751,9 +736,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                           </div>
                           <div>
                             <p className="text-base font-bold text-slate-900">For</p>
-                            <p className="text-xs text-slate-600">
-                              Vote in favour of electing {nominee?.full_name ?? 'this nominee'}
-                            </p>
                           </div>
                         </div>
                         <span
@@ -792,9 +774,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                           </div>
                           <div>
                             <p className="text-base font-bold text-slate-900">Against</p>
-                            <p className="text-xs text-slate-600">
-                              Vote against electing {nominee?.full_name ?? 'this nominee'}
-                            </p>
                           </div>
                         </div>
                         <span
@@ -835,9 +814,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                             </div>
                             <div>
                               <p className="text-base font-bold text-slate-900">Abstain</p>
-                              <p className="text-xs text-slate-600">
-                                Record an official abstention for {activeRace.position_title}
-                              </p>
                             </div>
                           </div>
                           <span
@@ -968,9 +944,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                               <p className="text-sm sm:text-base font-bold text-slate-900">
                                 Abstain
                               </p>
-                              <p className="text-xs text-slate-600">
-                                Clears candidate selection and records an abstention
-                              </p>
                             </div>
                           </div>
 
@@ -1030,15 +1003,11 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="bg-slate-900 text-white px-5 sm:px-6 py-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Final Verification · Round {roundNumber}
+              Round {roundNumber}
             </p>
             <h2 className="text-lg sm:text-xl font-heading font-bold text-white mt-0.5">
-              Review Your Ballot Before Casting
+              Review Your Ballot
             </h2>
-            <p className="text-xs text-slate-300 mt-1">
-              Verify every selection carefully. Tap Edit on any position to make changes before
-              sealing your ballot.
-            </p>
           </div>
 
           <div className="p-5 sm:p-6 space-y-5">
@@ -1109,16 +1078,6 @@ const BallotWizard: React.FC<BallotWizardProps> = ({
                 );
               })}
             </ul>
-
-            {/* Secret Ballot Guarantee Box */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 flex items-start gap-3 text-xs text-slate-600 leading-relaxed">
-              <ShieldCheck className="w-5 h-5 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <p>
-                <span className="font-semibold text-slate-900">Secret Ballot Protection:</span> Your
-                attendance will be recorded on the official turnout roll, while your ballot choices
-                are sealed separately with zero link to your identity.
-              </p>
-            </div>
 
             {/* Explicit Final Attestation Checkbox */}
             <label

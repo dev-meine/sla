@@ -755,17 +755,10 @@ const VotingPortalPage: React.FC = () => {
           {/* ============================================================== */}
           {!voterStatus && (
             <>
-              <div className="text-center space-y-1.5 pb-1">
+              <div className="text-center pb-1">
                 <h1 className="text-xl sm:text-2xl font-heading font-bold text-slate-900 tracking-tight">
                   {activeElection.title}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  {activeElection.status === 'registration_open'
-                    ? 'Sign in with your phone number and access code to verify your identity.'
-                    : activeElection.status === 'voting_open'
-                    ? 'Sign in with your phone number and 6-digit Voting PIN to cast your ballot.'
-                    : 'Accredited delegate sign-in.'}
-                </p>
               </div>
 
               {publicSummary && publicSummary.publishedRounds.length > 0 && (
@@ -782,14 +775,11 @@ const VotingPortalPage: React.FC = () => {
               )}
 
               {activeElection.status === 'draft' ? (
-                <div className="bg-white rounded-2xl border border-slate-200/90 p-7 text-center space-y-2.5 shadow-xs">
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-7 text-center space-y-2 shadow-xs">
                   <Clock className="w-7 h-7 text-slate-400 mx-auto" aria-hidden="true" />
                   <h2 className="text-base font-heading font-bold text-slate-900">
-                    Accreditation Not Open Yet
+                    Registration Not Open Yet
                   </h2>
-                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                    Check back once the Electoral Committee opens delegate accreditation.
-                  </p>
                 </div>
               ) : (
                 <DelegateAuthFlow
@@ -910,10 +900,8 @@ const VotingPortalPage: React.FC = () => {
                         })}
                       </div>
 
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Your ID and selfie have been submitted. Once two Electoral Officers approve
-                        your identity, sign back in with your access code to create your 6-digit
-                        Voting PIN.
+                      <p className="text-xs text-slate-500">
+                        Once approved by 2 Electoral Officers, sign in with your access code to create your Voting PIN.
                       </p>
 
                       <button
@@ -1053,9 +1041,8 @@ const VotingPortalPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Your identity is verified and your 6-digit Voting PIN is active. Your secret
-                      ballot will appear here as soon as the Electoral Committee opens voting.
+                    <p className="text-xs text-slate-500">
+                      Your ballot will appear here once voting opens.
                     </p>
 
                     {voterStatus.election.voting_opens_at && (
@@ -1095,12 +1082,11 @@ const VotingPortalPage: React.FC = () => {
                     </p>
                   </div>
 
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Your anonymous ballot has been sealed in the ballot box.
-                    {voterStatus.votedAt
-                      ? ` Recorded on ${formatTimestamp(voterStatus.votedAt)}.`
-                      : ''}
-                  </p>
+                  {voterStatus.votedAt && (
+                    <p className="text-xs text-slate-500">
+                      Recorded {formatTimestamp(voterStatus.votedAt)}
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2.5">
                     {voterStatus.publishedResultsAvailable && (

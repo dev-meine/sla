@@ -151,18 +151,15 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
   // Strict Sole Code Issuer Lock Notice
   if (!isAuthorizedIssuer) {
     return (
-      <div className="admin-card p-10 text-center max-w-2xl mx-auto">
-        <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto mb-4">
-          <Lock size={26} />
+      <div className="admin-card p-10 text-center max-w-md mx-auto">
+        <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto mb-3">
+          <Lock size={22} />
         </div>
-        <h2 className="text-lg font-bold text-slate-900 font-heading">
-          Restricted exclusively to the designated Sole Code Issuer
+        <h2 className="text-base font-bold text-slate-900 font-heading">
+          Sole Code Issuer Only
         </h2>
-        <p className="text-sm text-slate-600 mt-2 leading-relaxed max-w-lg mx-auto">
-          To uphold strict separation of duties, access code generation, code regeneration, and forgotten-PIN recovery are cryptographically pinned at the database level exclusively to the designated Sole Code Issuer accounts.
-        </p>
-        <p className="text-xs text-slate-500 mt-3">
-          Other Super Administrators and Electoral Officers cannot issue, regenerate, or view delegate access codes.
+        <p className="text-xs text-slate-500 mt-1">
+          Only the designated Sole Code Issuer can generate or reset access codes.
         </p>
       </div>
     );
@@ -286,24 +283,19 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Sole Code Issuer Authority Banner */}
-      <div className="admin-card p-5 border-amber-200/90 bg-gradient-to-r from-amber-50/70 via-white to-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center flex-shrink-0">
-            <KeyRound size={20} />
+      {/* Sole Code Issuer Header */}
+      <div className="admin-card p-4 sm:p-5 border-amber-200/90 bg-gradient-to-r from-amber-50/60 via-white to-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center flex-shrink-0">
+            <KeyRound size={18} />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-slate-900 font-heading">
-                Sole Code Issuer Desk
-              </h2>
-              <AdminBadge variant="warning" size="sm">
-                Authorized Issuer Verified
-              </AdminBadge>
-            </div>
-            <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-              Generate one-time onboarding codes for unissued delegates or trigger audited PIN resets on Voting Day. Plaintext codes are displayed once in a secure distribution sheet and stored solely as PBKDF2-SHA256 hashes.
-            </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900 font-heading">
+              Access Codes
+            </h2>
+            <AdminBadge variant="warning" size="sm">
+              Sole Code Issuer
+            </AdminBadge>
           </div>
         </div>
 
@@ -328,14 +320,9 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
       </div>
 
       {isCodesPhaseClosed && (
-        <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 flex items-start gap-3">
-          <Lock size={17} className="text-slate-600 flex-shrink-0 mt-0.5" />
-          <div className="text-xs text-slate-700 leading-relaxed">
-            <strong className="text-slate-900 font-semibold">
-              Code Issuance &amp; PIN Resets Closed:
-            </strong>{' '}
-            This election is in <strong>{election.status.replace(/_/g, ' ')}</strong> status. Generating new access codes or resetting delegate PINs is disabled once voting has closed or results are certified.
-          </div>
+        <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-700">
+          <Lock size={15} className="text-slate-500 flex-shrink-0" />
+          <span>Code issuance is closed for this election.</span>
         </div>
       )}
 
@@ -557,9 +544,7 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
                         >
                           <RefreshCw size={13} />
                           <span>
-                            {d.has_pin || d.kyc_status !== 'not_started'
-                              ? 'Reset Forgotten PIN'
-                              : 'Regenerate Code'}
+                            {d.kyc_status === 'approved' ? 'Reset PIN' : 'Regenerate Code'}
                           </span>
                         </button>
                       )}
@@ -594,24 +579,23 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
         </div>
 
         <div className="p-6 space-y-4">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            This will generate cryptographically random one-time onboarding codes (formatted <code className="font-mono">XXXX-XXXX</code>) for{' '}
-            <strong className="text-slate-900">{metrics.unissuedReady.length} unissued delegate(s)</strong>{' '}
-            who have valid registered phone numbers.
+          <p className="text-xs text-slate-600">
+            Generate access codes for{' '}
+            <strong className="text-slate-900">{metrics.unissuedReady.length} delegate(s)</strong>?
           </p>
 
           {metrics.missingPhone > 0 && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-              <AlertTriangle size={15} className="text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+              <AlertTriangle size={15} className="text-amber-600 flex-shrink-0" />
               <span>
-                <strong>{metrics.missingPhone} delegate(s)</strong> missing phone numbers will be automatically skipped until their numbers are added in the Delegate Roster tab.
+                {metrics.missingPhone} delegate(s) without a phone number will be skipped.
               </span>
             </div>
           )}
 
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-            Immediately after generation, a <strong>One-Time Plaintext Distribution Sheet</strong> will open with Copy, WhatsApp Invite, CSV Export, and Print Slip controls. Codes are hashed in Postgres and cannot be retrieved again once closed.
-          </div>
+          <p className="text-xs text-slate-500">
+            Save or send the codes before closing — they are shown once only.
+          </p>
 
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
@@ -655,9 +639,9 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
             <div className="px-6 py-4 border-b border-slate-200 bg-amber-50/60 flex items-center justify-between">
               <div>
                 <h2 id="regen-code-title" className="text-base font-bold text-slate-900 font-heading">
-                  {regenTarget.kyc_status === 'not_started'
-                    ? 'Regenerate Onboarding Access Code'
-                    : 'Reset Forgotten Voting PIN'}
+                  {regenTarget.kyc_status === 'approved'
+                    ? 'Reset Voting PIN'
+                    : 'Regenerate Access Code'}
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {regenTarget.organization_name} · {regenTarget.full_name}
@@ -681,17 +665,11 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
                 </div>
               )}
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1">
-                {regenTarget.kyc_status === 'not_started' ? (
-                  <p>
-                    Issues a fresh <strong>initial onboarding code</strong> and invalidates any previous unused code.
-                  </p>
-                ) : (
-                  <p>
-                    Issues a one-time <strong>PIN reset code</strong>, clears the forgotten PIN, unlocks failed attempts, and revokes active delegate sessions — while <strong>preserving existing KYC status ({KYC_STATUS_LABELS[regenTarget.kyc_status]})</strong>.
-                  </p>
-                )}
-              </div>
+              <p className="text-xs text-slate-600">
+                {regenTarget.kyc_status === 'approved'
+                  ? 'Issues a new PIN reset code while keeping KYC approval intact.'
+                  : 'Issues a new access code and invalidates the previous code.'}
+              </p>
 
               <div>
                 <label
@@ -771,9 +749,9 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
                 <h2 id="distribution-sheet-title" className="text-base font-bold text-slate-900 font-heading">
                   {sheet.title}
                 </h2>
-                <p className="text-xs font-semibold text-rose-800 mt-0.5 flex items-center gap-1.5">
+                <p className="text-xs font-medium text-rose-800 mt-0.5 flex items-center gap-1.5">
                   <ShieldAlert size={14} className="text-rose-600 flex-shrink-0" />
-                  Codes are hashed and will never be shown again once closed.
+                  Save or send these codes now — they cannot be viewed again after closing.
                 </p>
               </div>
 

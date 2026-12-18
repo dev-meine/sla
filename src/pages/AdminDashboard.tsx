@@ -409,26 +409,22 @@ const AdminDashboard: React.FC = () => {
         {canElections && (isElectoralOfficer || isSuperAdmin) && (
           <div className="admin-card p-6 border-primary-200 bg-gradient-to-br from-primary-50/80 via-white to-white">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-primary-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
-                  {isElectoralOfficer ? <ShieldCheck size={24} /> : <Vote size={24} />}
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-primary-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                    {isElectoralOfficer ? <ShieldCheck size={22} /> : <Vote size={22} />}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold text-slate-900 font-heading">
                       {isElectoralOfficer
-                        ? 'Electoral Committee Governance Console'
-                        : 'Elections & Remote Voting Platform'}
+                        ? 'Electoral Committee Console'
+                        : 'Elections & Voting'}
                     </h2>
                     {isElectoralOfficer ? (
                       <AdminBadge variant="info" size="sm">
-                        2-of-3 Dual Control
+                        2-of-3
                       </AdminBadge>
                     ) : (
                       <>
-                        <AdminBadge variant="info" size="sm">
-                          Super Admin
-                        </AdminBadge>
                         {canManageElectionCodes && (
                           <AdminBadge variant="warning" size="sm">
                             <span className="inline-flex items-center gap-1">
@@ -440,13 +436,7 @@ const AdminDashboard: React.FC = () => {
                       </>
                     )}
                   </div>
-                  <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
-                    {isElectoralOfficer
-                      ? 'You are signed in as an independent Electoral Officer. Open the Electoral Committee Console to inspect delegate KYC documents, approve or reject accreditation, propose and confirm 2-of-3 lifecycle actions, monitor sealed turnout, and certify official election results.'
-                      : 'Manage positions, nominees, and the accredited delegate roster, generate or reset delegate access codes, monitor live turnout, and jump directly into the delegate voting portal.'}
-                  </p>
                 </div>
-              </div>
 
               <div className="flex flex-wrap items-center gap-2.5 flex-shrink-0">
                 <Link

@@ -323,15 +323,9 @@ const AdminElections: React.FC = () => {
     <AdminLayout>
       <div className="space-y-6">
         <AdminPageHeader
-          title="Elections & Electoral Committee Console"
-          description={
-            isElectoralOfficer
-              ? 'Independent 2-of-3 Electoral Committee governance console for delegate KYC accreditation, lifecycle controls, and ballot certification.'
-              : 'Manage Sierra Leone Aquatics elective assemblies, delegate roster accreditation, sole-issuer access codes, and certified results.'
-          }
+          title="Elections"
           breadcrumbs={[
             { label: 'Admin', href: '/admin' },
-            { label: 'Operations' },
             { label: 'Elections' },
           ]}
           badge={
@@ -435,11 +429,7 @@ const AdminElections: React.FC = () => {
           <AdminEmptyState
             icon={Vote}
             title="No elections found"
-            description={
-              isSuperAdmin
-                ? 'Create your first federation election assembly to configure positions, nominees, and voting delegates.'
-                : 'No federation elections have been provisioned yet.'
-            }
+            description={isSuperAdmin ? 'Create an election to get started.' : 'No elections yet.'}
             action={
               isSuperAdmin ? (
                 <button
@@ -757,17 +747,12 @@ const AdminElections: React.FC = () => {
         maxWidthClass="max-w-lg"
       >
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-          <div>
-            <h2
-              id="new-election-dialog-title"
-              className="text-base font-bold text-slate-900 font-heading"
-            >
-              Create New Federation Election
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Starts in Draft status so positions, nominees, and delegates can be configured before registration opens.
-            </p>
-          </div>
+          <h2
+            id="new-election-dialog-title"
+            className="text-base font-bold text-slate-900 font-heading"
+          >
+            New Election
+          </h2>
           <button
             type="button"
             onClick={() => setIsNewElectionOpen(false)}
@@ -833,8 +818,8 @@ const AdminElections: React.FC = () => {
               placeholder="e.g. 2027-special-assembly"
               className="admin-input text-xs py-2.5 font-mono"
             />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Lowercase letters, numbers, and hyphens only. Used in <code className="font-mono">/vote/{newSlug || 'slug'}</code>.
+            <p className="text-[11px] text-slate-400 mt-1 font-mono">
+              /vote/{newSlug || 'slug'}
             </p>
           </div>
 
