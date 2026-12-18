@@ -35,6 +35,11 @@ const ContactPage = lazyRetry(() => import('./pages/ContactPage'));
 const NewsPage = lazyRetry(() => import('./pages/NewsPage'));
 const RegistrationPage = lazyRetry(() => import('./pages/RegistrationPage'));
 
+// Voting Portal Routes (Lazy Loaded - Standalone mobile-first shell, isolated from AdminAuth)
+const VotingPortalPage = lazyRetry(() => import('./pages/VotingPortalPage'));
+const ElectionResultsPage = lazyRetry(() => import('./pages/ElectionResultsPage'));
+const ElectionObserverPage = lazyRetry(() => import('./pages/ElectionObserverPage'));
+
 // Admin Routes (Lazy Loaded - Isolates heavy administrative dependencies)
 const AdminLogin = lazyRetry(() => import('./pages/AdminLogin'));
 const AdminDashboard = lazyRetry(() => import('./pages/AdminDashboard'));
@@ -48,6 +53,7 @@ const AdminTechnicalStaff = lazyRetry(() => import('./pages/admin/AdminTechnical
 const AdminReports = lazyRetry(() => import('./pages/admin/AdminReports'));
 const AdminRegistrations = lazyRetry(() => import('./pages/admin/AdminRegistrations'));
 const AdminUsers = lazyRetry(() => import('./pages/admin/AdminUsers'));
+const AdminElections = lazyRetry(() => import('./pages/admin/AdminElections'));
 
 const PageLoadingFallback: React.FC = () => (
   <div className="min-h-[50vh] flex flex-col items-center justify-center py-20 bg-transparent">
@@ -80,6 +86,14 @@ function App() {
           <Route path="/news" element={<Layout><NewsPage /></Layout>} />
           <Route path="/news/:id" element={<Layout><NewsArticlePage /></Layout>} />
           <Route path="/register" element={<Layout><RegistrationPage /></Layout>} />
+
+          {/* Remote Voting Mini-App Routes (Isolated from AdminAuthProviderOutlet) */}
+          <Route path="/vote" element={<VotingPortalPage />} />
+          <Route path="/vote/results" element={<ElectionResultsPage />} />
+          <Route path="/vote/results/:slug" element={<ElectionResultsPage />} />
+          <Route path="/vote/observer" element={<ElectionObserverPage />} />
+          <Route path="/vote/observer/:slug" element={<ElectionObserverPage />} />
+          <Route path="/vote/:slug" element={<VotingPortalPage />} />
           
           {/* Admin Routes (Scoped within AdminAuthProviderOutlet to keep public routes isolated) */}
           <Route element={<AdminAuthProviderOutlet />}>
@@ -137,6 +151,11 @@ function App() {
             <Route path="/admin/registrations" element={
               <ProtectedRoute requiredModule="registrations">
                 <AdminRegistrations />
+              </ProtectedRoute>
+            } />
+            <Route path="/admin/elections" element={
+              <ProtectedRoute requiredModule="elections">
+                <AdminElections />
               </ProtectedRoute>
             } />
           </Route>
