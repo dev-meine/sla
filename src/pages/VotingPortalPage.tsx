@@ -848,7 +848,7 @@ const VotingPortalPage: React.FC = () => {
                       <div className="space-y-1">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                          Verified (2/2)
+                          Verified
                         </span>
                         <h2 className="text-lg font-heading font-bold text-slate-900">
                           Verification Approved
@@ -1010,7 +1010,7 @@ const VotingPortalPage: React.FC = () => {
                     <div className="space-y-1">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                         <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                        Verified &amp; Ready (2/2)
+                        Verified &amp; Ready
                       </span>
                       <h2 className="text-lg font-heading font-bold text-slate-900">
                         Waiting for Polls to Open

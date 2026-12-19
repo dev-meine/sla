@@ -64,8 +64,7 @@ export function normalizeAdminWorkspace(
       );
       const needsCurrentReview = Boolean(
         canManageCodes &&
-          (d.kyc_status === 'submitted' || d.kyc_status === 'partially_approved') &&
-          !approvedByCurrent
+          (d.kyc_status === 'submitted' || d.kyc_status === 'partially_approved')
       );
       return {
         ...d,

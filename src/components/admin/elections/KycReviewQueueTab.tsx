@@ -59,6 +59,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
 }) => {
   const election = workspace.activeElection;
   const isOfficer = workspace.isElectoralOfficer;
+  const canDirectApprove = workspace.canManageElectionCodes;
 
   const [filter, setFilter] = useState<KycQueueFilter>(
     isOfficer ? 'needs_your_approval' : 'all'
@@ -185,7 +186,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
       closeInspectModal();
       onSuccess(
         res.kycStatus === 'approved'
-          ? `2/2 Approved! ${orgName} is now accredited to vote.`
+          ? `Approved! ${orgName} is now accredited to vote.`
           : `1/2 approval recorded for ${orgName}. Awaiting 2nd approval.`
       );
       await onRefresh();
@@ -754,7 +755,8 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
                       <button
                         type="button"
                         disabled={
-                          isSubmittingReview || inspectDelegate.approved_by_current_officer
+                          isSubmittingReview ||
+                          (!canDirectApprove && inspectDelegate.approved_by_current_officer)
                         }
                         onClick={() => void handleApproveKyc()}
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-accent-600 text-white rounded-lg hover:bg-accent-700 transition-colors shadow-xs disabled:opacity-45 disabled:cursor-not-allowed"
@@ -765,11 +767,13 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
                           <CheckCircle2 size={14} />
                         )}
                         <span>
-                          {inspectDelegate.approved_by_current_officer
-                            ? 'Already Approved by You'
-                            : inspectDelegate.approvals_count >= 1
-                              ? 'Approve KYC (Final 2/2)'
-                              : 'Approve KYC (1/2)'}
+                          {canDirectApprove
+                            ? 'Approve Delegate'
+                            : inspectDelegate.approved_by_current_officer
+                              ? 'Already Approved by You'
+                              : inspectDelegate.approvals_count >= 1
+                                ? 'Approve KYC (Final 2/2)'
+                                : 'Approve KYC (1/2)'}
                         </span>
                       </button>
                     </>

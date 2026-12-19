@@ -703,7 +703,7 @@ Deno.serve(async (req: Request) => {
         : false;
       const needsCurrentOfficerReview = isCommitteeAuthorized &&
         (row.kyc_status === "submitted" || row.kyc_status === "partially_approved") &&
-        !approvedByCurrentOfficer;
+        (isAuthorizedSuperAdmin || !approvedByCurrentOfficer);
 
       return {
         id: row.id,
@@ -1210,6 +1210,7 @@ Deno.serve(async (req: Request) => {
         kyc_status: resultObj.kyc_status,
         kyc_submission_version: resultObj.kyc_submission_version,
         approvals_count: resultObj.approvals_count,
+        direct_admin_approval: isAuthorizedSuperAdmin && decision === "approve",
         rejection_reason: resultObj.rejection_reason ?? null,
       },
       ipAddress,

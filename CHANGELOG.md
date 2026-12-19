@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **2026-12-19**: Enabled single-step complete delegate KYC approval for the designated Sole Code Issuer Super Admin (`supabase/migrations/20261219073000_sole_issuer_direct_kyc_approval.sql`, `supabase/functions/election-committee/index.ts`, `src/components/admin/elections/electionUiHelpers.ts`, `src/components/admin/elections/KycReviewQueueTab.tsx`, `src/pages/VotingPortalPage.tsx`):
+  - Updated `app_private.review_delegate_kyc` so an active Sole Code Issuer Super Admin (`can_manage_election_codes = true`) approving a delegate immediately promotes them from `submitted` or `partially_approved` to `approved` (using `ON CONFLICT DO NOTHING` so delegates previously approved `1/2` by the admin can also be completed immediately), while keeping Electoral Officers on the 2-distinct-officer approval flow.
+  - Updated the KYC review UI to show an enabled **Approve Delegate** action for the Sole Code Issuer across all `submitted` and `partially_approved` delegates and cleaned the verified badge text on `/vote`.
 - **2026-12-18**: Added a KYC submission status filter dropdown (`All Statuses`, `Submitted`, `Awaiting Review`, `Approved 2/2`, `Rejected`, `Not Started` with live counts) to the **Delegate Roster** tab (`src/components/admin/elections/DelegatesRosterTab.tsx`).
 - **2026-12-18**: Removed the collapsible **Positions on ballot** preview dropdown from the delegate registration/sign-in screen (`src/pages/VotingPortalPage.tsx`) to keep the delegate entry view minimal.
 - **2026-12-18**: Locked Voting PIN setup and Voting PIN sign-in until voting opens (`supabase/functions/election-voter/index.ts` v4, `src/components/elections/DelegateAuthFlow.tsx`, `src/pages/VotingPortalPage.tsx`):
