@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
 import type {
+  AddAccreditedDelegatePayload,
+  AddAccreditedDelegateResponse,
   AdminDelegateRow,
   AdminElectionWorkspaceResponse,
   BulkImportDelegatesPayload,
@@ -141,6 +143,14 @@ export async function regenerateElectionAccessCode(
   payload: RegenerateAccessCodePayload
 ): Promise<RegenerateAccessCodeResponse> {
   return invokeElectionAdmin<RegenerateAccessCodeResponse>('regenerate_access_code', {
+    ...payload,
+  });
+}
+
+export async function addAccreditedElectionDelegate(
+  payload: AddAccreditedDelegatePayload
+): Promise<AddAccreditedDelegateResponse> {
+  return invokeElectionAdmin<AddAccreditedDelegateResponse>('add_accredited_delegate', {
     ...payload,
   });
 }

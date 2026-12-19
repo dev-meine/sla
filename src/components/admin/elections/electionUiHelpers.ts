@@ -531,12 +531,12 @@ export function buildWhatsAppInviteMessage(
     return [
       `Hello ${item.fullName} (${item.organizationName}),`,
       '',
-      `Here is your one-time PIN Recovery Code for the ${electionTitle}:`,
+      `Here is your one-time voting access code for the ${electionTitle}:`,
       `Portal: ${voteUrl}`,
       `Phone: ${formattedPhone}`,
-      `One-Time Code: ${item.accessCode}`,
+      `Access Code: ${item.accessCode}`,
       '',
-      'Open the link, choose "Access Code", enter your phone number and this code, and set a new private 6-digit Voting PIN. Your existing accreditation remains preserved.',
+      'Open the link in Chrome or Safari, stay on "Access Code", enter your phone number (including country code) and this code, create your 6-digit Voting PIN, and cast your ballot.',
       'Do not share this code with anyone.',
     ].join('\n');
   }

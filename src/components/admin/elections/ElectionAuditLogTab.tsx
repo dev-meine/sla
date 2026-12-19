@@ -41,6 +41,7 @@ const ACTION_FILTER_OPTIONS = [
   { value: 'delegate_access_code_regenerated', label: 'Delegate Access Code Regenerated' },
   { value: 'delegate_pin_reset_code_issued', label: 'Delegate PIN Reset Code Issued' },
   { value: 'delegate_created', label: 'Delegate Created' },
+  { value: 'late_delegate_added_and_accredited', label: 'Late Voter Added & Accredited' },
   { value: 'delegate_updated', label: 'Delegate Updated' },
   { value: 'delegates_bulk_imported', label: 'Delegates Bulk Imported' },
   { value: 'delegate_deleted', label: 'Delegate Deleted' },

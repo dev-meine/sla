@@ -12,6 +12,7 @@ import {
   Lock,
   MessageCircle,
   PhoneOff,
+  Plus,
   Printer,
   RefreshCw,
   Search,
@@ -29,15 +30,18 @@ import {
   printIssuedCodeSlips,
   type ElectionConsoleWorkspace,
 } from './electionUiHelpers';
-import { formatPhoneDisplay } from '../../../lib/phone';
+import { formatPhoneDisplay, normalizePhoneE164 } from '../../../lib/phone';
 import {
+  addAccreditedElectionDelegate,
   generateElectionAccessCodes,
   regenerateElectionAccessCode,
 } from '../../../lib/electionAdminApi';
 import {
   KYC_STATUS_LABELS,
+  ORGANIZATION_CATEGORY_LABELS,
   type CommitteeDelegateRow,
   type IssuedAccessCodeItem,
+  type OrganizationCategory,
 } from '../../../types/elections';
 
 interface CodeIssuerDeskTabProps {
@@ -96,6 +100,15 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
   const [regenReason, setRegenReason] = useState('');
   const [regenError, setRegenError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
+
+  // Add & Accredit Late Voter Modal (roll_frozen / voting_open)
+  const [isLateVoterOpen, setIsLateVoterOpen] = useState(false);
+  const [lateOrgName, setLateOrgName] = useState('');
+  const [lateOrgCategory, setLateOrgCategory] = useState<OrganizationCategory>('standing_committee');
+  const [lateFullName, setLateFullName] = useState('');
+  const [latePhone, setLatePhone] = useState('');
+  const [lateError, setLateError] = useState<string | null>(null);
+  const [isAddingLateVoter, setIsAddingLateVoter] = useState(false);
 
   // One-Time Plaintext Distribution Sheet
   const [sheet, setSheet] = useState<DistributionSheetState | null>(null);
@@ -281,6 +294,54 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
     }
   };
 
+  const normalizedLatePhone = latePhone.trim() ? normalizePhoneE164(latePhone) : null;
+
+  const handleAddLateVoter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLateError(null);
+    const trimmedOrg = lateOrgName.trim();
+    const trimmedName = lateFullName.trim();
+    if (trimmedOrg.length < 2) {
+      setLateError('Organization name must be at least 2 characters.');
+      return;
+    }
+    if (trimmedName.length < 2) {
+      setLateError('Representative full name must be at least 2 characters.');
+      return;
+    }
+    if (!normalizedLatePhone) {
+      setLateError('Enter a valid phone number (e.g. +61 423 244 728 or +232 76 100 246).');
+      return;
+    }
+
+    setIsAddingLateVoter(true);
+    try {
+      const res = await addAccreditedElectionDelegate({
+        electionId: election.id,
+        organizationName: trimmedOrg,
+        organizationCategory: lateOrgCategory,
+        fullName: trimmedName,
+        phone: normalizedLatePhone,
+      });
+      setIsLateVoterOpen(false);
+      setLateOrgName('');
+      setLateFullName('');
+      setLatePhone('');
+      setConfirmSavedBeforeClose(false);
+      setSheet({
+        items: [res.issued],
+        skipped: [],
+        title: `Voter Added & Accredited — ${trimmedOrg}`,
+      });
+      onSuccess(`Added and accredited ${trimmedName} (${trimmedOrg}) with one-time voting access code.`);
+      await onRefresh();
+    } catch (err) {
+      setLateError(err instanceof Error ? err.message : 'Unable to add accredited voter.');
+    } finally {
+      setIsAddingLateVoter(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Sole Code Issuer Header */}
@@ -299,24 +360,40 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isCodesPhaseClosed || metrics.unissuedReady.length === 0 || isGeneratingBatch}
-          onClick={() => setIsBatchConfirmOpen(true)}
-          title={
-            isCodesPhaseClosed
-              ? 'Access code generation is permanently disabled once voting has closed or results are certified.'
-              : undefined
-          }
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-xs disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0"
-        >
-          <KeyRound size={15} />
-          <span>
-            {isCodesPhaseClosed
-              ? 'Code Issuance Closed'
-              : `Generate Codes for Unissued Delegates (${metrics.unissuedReady.length})`}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isRollFrozenOrVoting && (
+            <button
+              type="button"
+              onClick={() => {
+                setLateError(null);
+                setIsLateVoterOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-accent-600 text-white rounded-xl hover:bg-accent-700 transition-colors shadow-xs flex-shrink-0"
+            >
+              <Plus size={15} />
+              <span>Add &amp; Accredit Voter</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={isCodesPhaseClosed || metrics.unissuedReady.length === 0 || isGeneratingBatch}
+            onClick={() => setIsBatchConfirmOpen(true)}
+            title={
+              isCodesPhaseClosed
+                ? 'Access code generation is permanently disabled once voting has closed or results are certified.'
+                : undefined
+            }
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-xs disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0"
+          >
+            <KeyRound size={15} />
+            <span>
+              {isCodesPhaseClosed
+                ? 'Code Issuance Closed'
+                : `Generate Codes for Unissued Delegates (${metrics.unissuedReady.length})`}
+            </span>
+          </button>
+        </div>
       </div>
 
       {isCodesPhaseClosed && (
@@ -911,6 +988,155 @@ const CodeIssuerDeskTab: React.FC<CodeIssuerDeskTabProps> = ({
             </div>
           </>
         )}
+      </ElectionDialog>
+      {/* Add & Accredit Late Voter Dialog */}
+      <ElectionDialog
+        isOpen={isLateVoterOpen}
+        onClose={() => setIsLateVoterOpen(false)}
+        labelledBy="add-late-voter-title"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+          <h2 id="add-late-voter-title" className="text-base font-bold text-slate-900 font-heading">
+            Add &amp; Accredit Voter
+          </h2>
+          <button
+            type="button"
+            onClick={() => setIsLateVoterOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+            aria-label="Close modal"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleAddLateVoter} className="p-6 space-y-4">
+          {lateError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
+              <AlertCircle size={15} className="text-rose-600 flex-shrink-0 mt-0.5" />
+              <p className="text-xs font-medium text-rose-800">{lateError}</p>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="late-org-name"
+              className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
+              Organization / Committee *
+            </label>
+            <input
+              id="late-org-name"
+              type="text"
+              required
+              minLength={2}
+              value={lateOrgName}
+              onChange={(e) => setLateOrgName(e.target.value)}
+              placeholder="e.g. Sierra Leone Aquatics Athletes Committee - President"
+              className="admin-input text-xs py-2.5"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="late-org-cat"
+              className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
+              Category *
+            </label>
+            <select
+              id="late-org-cat"
+              value={lateOrgCategory}
+              onChange={(e) => setLateOrgCategory(e.target.value as OrganizationCategory)}
+              className="admin-select text-xs py-2.5"
+            >
+              {(
+                ['club', 'school_corporate', 'regional_association', 'standing_committee'] as const
+              ).map((cat) => (
+                <option key={cat} value={cat}>
+                  {ORGANIZATION_CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="late-full-name"
+              className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
+              Representative Full Name *
+            </label>
+            <input
+              id="late-full-name"
+              type="text"
+              required
+              minLength={2}
+              value={lateFullName}
+              onChange={(e) => setLateFullName(e.target.value)}
+              placeholder="e.g. Binturabie Jalloh"
+              className="admin-input text-xs py-2.5"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="late-phone"
+              className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
+              Phone / WhatsApp Number (Include Country Code) *
+            </label>
+            <input
+              id="late-phone"
+              type="tel"
+              required
+              value={latePhone}
+              onChange={(e) => setLatePhone(e.target.value)}
+              placeholder="e.g. +61 423 244 728 or +232 76 100 246"
+              className="admin-input text-xs py-2.5 font-mono"
+            />
+            {latePhone.trim() && (
+              normalizedLatePhone ? (
+                <p className="mt-1.5 text-[11px] font-medium text-emerald-700 flex items-center gap-1">
+                  <CheckCircle2 size={12} />
+                  {formatPhoneDisplay(normalizedLatePhone)} ({normalizedLatePhone})
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                  <AlertCircle size={12} />
+                  Include country code (e.g. +61 423 244 728).
+                </p>
+              )
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsLateVoterOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isAddingLateVoter || !normalizedLatePhone}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-accent-600 text-white rounded-lg hover:bg-accent-700 disabled:opacity-50"
+            >
+              {isAddingLateVoter ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Adding...</span>
+                </>
+              ) : (
+                <>
+                  <KeyRound size={14} />
+                  <span>Add &amp; Generate Code</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
       </ElectionDialog>
     </div>
   );

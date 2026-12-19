@@ -2095,7 +2095,11 @@ Deno.serve(async (req: Request) => {
   // ==========================================================================
   // SOLE CODE ISSUER ACTIONS — STRICTLY can_manage_election_codes === true
   // ==========================================================================
-  if (action === "generate_access_codes" || action === "regenerate_access_code") {
+  if (
+    action === "generate_access_codes" ||
+    action === "regenerate_access_code" ||
+    action === "add_accredited_delegate"
+  ) {
     if (!canManageCodes) {
       return jsonResponse(
         403,
@@ -2103,6 +2107,155 @@ Deno.serve(async (req: Request) => {
           ok: false,
           error:
             "Forbidden: Access code generation and PIN recovery are restricted exclusively to the designated Sole Code Issuer.",
+        },
+        cors.headers,
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // 11B. ADD & ACCREDIT LATE DELEGATE (roll_frozen or voting_open — Sole Code Issuer only)
+    // ------------------------------------------------------------------------
+    if (action === "add_accredited_delegate") {
+      const { election, errorResponse } = await fetchElectionOrFail(body.electionId);
+      if (errorResponse || !election) return errorResponse!;
+
+      const electionStatus = election.status as string;
+      if (electionStatus !== "roll_frozen" && electionStatus !== "voting_open") {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error: "Late voter accreditation is only permitted while the voter roll is frozen or voting is open.",
+          },
+          cors.headers,
+        );
+      }
+
+      const organizationName =
+        typeof body.organizationName === "string" ? body.organizationName.trim() : "";
+      const organizationCategory =
+        typeof body.organizationCategory === "string" ? body.organizationCategory.trim() : "";
+      const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+      const rawPhone = typeof body.phone === "string" ? body.phone.trim() : "";
+
+      if (organizationName.length < 2 || organizationName.length > 200) {
+        return jsonResponse(
+          400,
+          { ok: false, error: "Organization name must be between 2 and 200 characters." },
+          cors.headers,
+        );
+      }
+      if (!VALID_ORG_CATEGORIES.includes(organizationCategory as OrganizationCategory)) {
+        return jsonResponse(400, { ok: false, error: "Invalid organization category." }, cors.headers);
+      }
+      if (fullName.length < 2 || fullName.length > 120) {
+        return jsonResponse(
+          400,
+          { ok: false, error: "Representative full name must be between 2 and 120 characters." },
+          cors.headers,
+        );
+      }
+      const phoneE164 = normalizePhoneE164(rawPhone);
+      if (!phoneE164) {
+        return jsonResponse(
+          400,
+          { ok: false, error: "Enter a valid international E.164 phone number (e.g. +61 423 244 728 or +232 76 100 246)." },
+          cors.headers,
+        );
+      }
+
+      const { displayCode, normalizedCode } = generateAccessCode();
+      const codeHash = await hashSecretPbkdf2(normalizedCode);
+      const issuedAt = new Date().toISOString();
+
+      const { data: insertedDel, error: insertErr } = await supabaseAdmin
+        .from("election_delegates")
+        .insert({
+          election_id: election.id as string,
+          organization_name: organizationName,
+          organization_category: organizationCategory,
+          full_name: fullName,
+          phone_e164: phoneE164,
+          kyc_status: "approved",
+          kyc_submission_version: 0,
+          access_code_hash: codeHash,
+          access_code_purpose: "pin_reset",
+          access_code_issued_at: issuedAt,
+          access_code_used_at: null,
+        })
+        .select(DELEGATE_INTERNAL_SELECT)
+        .single();
+
+      if (insertErr) {
+        if (insertErr.code === "23505") {
+          const msg = insertErr.message.toLowerCase();
+          return jsonResponse(
+            409,
+            {
+              ok: false,
+              error: msg.includes("phone")
+                ? "Another delegate in this election is already registered with that phone number."
+                : "An organization with this name is already on the delegate roster.",
+            },
+            cors.headers,
+          );
+        }
+        console.error("Failed adding late accredited delegate:", insertErr.message);
+        return jsonResponse(500, { ok: false, error: "Failed to add accredited delegate." }, cors.headers);
+      }
+
+      // Refresh approved_roll_hash so roll integrity metadata stays current
+      const { data: updatedHash } = await supabaseAdmin.rpc("rpc_compute_approved_roll_hash", {
+        p_election_id: election.id as string,
+      });
+      if (typeof updatedHash === "string") {
+        await supabaseAdmin
+          .from("elections")
+          .update({ approved_roll_hash: updatedHash })
+          .eq("id", election.id as string);
+      }
+
+      await writeElectionAuditLog(supabaseAdmin, {
+        electionId: election.id as string,
+        actorId: callerUser.id,
+        actorEmail: callerProfile.email,
+        actorRole: callerProfile.role,
+        action: "late_delegate_added_and_accredited",
+        targetId: insertedDel.id as string,
+        details: {
+          organization_name: organizationName,
+          organization_category: organizationCategory,
+          full_name: fullName,
+          election_status: electionStatus,
+        },
+        ipAddress,
+        userAgent,
+      });
+
+      const sanitized = mapSanitizedDelegate(
+        insertedDel as RawDelegateRow,
+        [],
+        new Map(),
+        false,
+      );
+
+      return jsonResponse(
+        201,
+        {
+          ok: true,
+          data: {
+            delegate: sanitized,
+            issued: {
+              delegateId: insertedDel.id as string,
+              fullName,
+              organizationName,
+              organizationCategory: organizationCategory as OrganizationCategory,
+              phoneE164,
+              accessCode: displayCode,
+              purpose: "pin_reset",
+              issuedAt,
+            },
+          },
         },
         cors.headers,
       );

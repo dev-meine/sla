@@ -594,7 +594,8 @@ export type ElectionAdminAction =
   | 'bulk_import_delegates'
   | 'delete_delegate'
   | 'generate_access_codes'
-  | 'regenerate_access_code';
+  | 'regenerate_access_code'
+  | 'add_accredited_delegate';
 
 export interface AdminElectionWorkspaceResponse {
   elections: ElectionRecord[];
@@ -745,6 +746,19 @@ export interface RegenerateAccessCodeResponse {
   issued: IssuedAccessCodeItem;
   purpose: AccessCodePurpose;
   revokedSessions: number;
+}
+
+export interface AddAccreditedDelegatePayload {
+  electionId: string;
+  organizationName: string;
+  organizationCategory: OrganizationCategory;
+  fullName: string;
+  phone: string;
+}
+
+export interface AddAccreditedDelegateResponse {
+  delegate: AdminDelegateRow;
+  issued: IssuedAccessCodeItem;
 }
 
 // ============================================================================
