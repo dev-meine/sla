@@ -75,6 +75,7 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [quickApprovingId, setQuickApprovingId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const needs = workspace.delegates.filter((d) => d.needs_current_officer_review).length;
@@ -230,6 +231,23 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
       onError(msg);
     } finally {
       setIsSubmittingReview(false);
+    }
+  };
+
+  const handleQuickCompleteApproval = async (delegate: CommitteeDelegateRow) => {
+    setQuickApprovingId(delegate.id);
+    try {
+      await reviewDelegateKyc({
+        electionId: election.id,
+        delegateId: delegate.id,
+        decision: 'approve',
+      });
+      onSuccess(`Approved! ${delegate.organization_name} is now accredited to vote.`);
+      await onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to complete delegate approval.');
+    } finally {
+      setQuickApprovingId(null);
     }
   };
 
@@ -454,22 +472,42 @@ const KycReviewQueueTab: React.FC<KycReviewQueueTabProps> = ({
                       {isOfficer && (
                         <td className="px-4 py-3.5 whitespace-nowrap text-right">
                           {canInspectDocs ? (
-                            <button
-                              type="button"
-                              onClick={() => openInspectModal(delegate)}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors shadow-2xs ${
-                                delegate.needs_current_officer_review
-                                  ? 'bg-primary-600 text-white hover:bg-primary-700'
-                                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              <Eye size={13} />
-                              <span>
-                                {delegate.needs_current_officer_review
-                                  ? 'Inspect ID & Selfie'
-                                  : 'View Documents'}
-                              </span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {canDirectApprove &&
+                                election.status === 'registration_open' &&
+                                delegate.kyc_status === 'partially_approved' &&
+                                delegate.approved_by_current_officer && (
+                                  <button
+                                    type="button"
+                                    disabled={quickApprovingId === delegate.id}
+                                    onClick={() => void handleQuickCompleteApproval(delegate)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-accent-600 text-white hover:bg-accent-700 transition-colors shadow-2xs disabled:opacity-50"
+                                  >
+                                    {quickApprovingId === delegate.id ? (
+                                      <Loader2 size={13} className="animate-spin" />
+                                    ) : (
+                                      <CheckCircle2 size={13} />
+                                    )}
+                                    <span>Complete Approval</span>
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                onClick={() => openInspectModal(delegate)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors shadow-2xs ${
+                                  delegate.needs_current_officer_review
+                                    ? 'bg-primary-600 text-white hover:bg-primary-700'
+                                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <Eye size={13} />
+                                <span>
+                                  {delegate.needs_current_officer_review
+                                    ? 'Inspect ID & Selfie'
+                                    : 'View Documents'}
+                                </span>
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-[11px] text-slate-400">
                               {election.kyc_purged_at ? 'Purged' : 'No upload yet'}

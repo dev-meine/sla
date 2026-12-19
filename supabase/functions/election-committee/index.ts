@@ -1168,7 +1168,9 @@ Deno.serve(async (req: Request) => {
 
     const { data: delCheck, error: delCheckErr } = await supabaseAdmin
       .from("election_delegates")
-      .select("id, organization_name, full_name")
+      .select(
+        "id, election_id, organization_name, full_name, kyc_status, kyc_submission_version, id_document_path, selfie_path",
+      )
       .eq("id", delegateId)
       .eq("election_id", electionId)
       .maybeSingle();
@@ -1177,24 +1179,115 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(404, { ok: false, error: "Delegate not found in this election." }, cors.headers);
     }
 
-    const { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc("rpc_review_delegate_kyc", {
-      p_delegate_id: delegateId,
-      p_officer_id: callerProfile.id,
-      p_decision: decision,
-      p_rejection_reason: decision === "reject" ? rejectionReason : null,
-    });
+    let resultObj: Record<string, unknown>;
 
-    if (rpcErr || !rpcResult || typeof rpcResult !== "object") {
-      const msg = rpcErr?.message || "Failed to submit KYC review.";
-      const status = msg.toLowerCase().includes("already approved") ||
-          msg.toLowerCase().includes("only permitted") ||
-          msg.toLowerCase().includes("not awaiting")
-        ? 409
-        : 400;
-      return jsonResponse(status, { ok: false, error: msg }, cors.headers);
+    if (isAuthorizedSuperAdmin && decision === "approve") {
+      // Sole Code Issuer direct full approval (works for both 'submitted' and 'partially_approved',
+      // including delegates previously given a 1/2 approval by this admin)
+      const { data: elecRow, error: elecErr } = await supabaseAdmin
+        .from("elections")
+        .select("id, status")
+        .eq("id", electionId)
+        .maybeSingle();
+
+      if (elecErr || !elecRow || elecRow.status !== "registration_open") {
+        return jsonResponse(
+          409,
+          { ok: false, error: "KYC reviews are only permitted while registration is open." },
+          cors.headers,
+        );
+      }
+
+      if (delCheck.kyc_status !== "submitted" && delCheck.kyc_status !== "partially_approved") {
+        return jsonResponse(
+          409,
+          {
+            ok: false,
+            error: `Delegate KYC is not awaiting committee review (current status: ${delCheck.kyc_status}).`,
+          },
+          cors.headers,
+        );
+      }
+
+      const submissionVersion = Number(delCheck.kyc_submission_version ?? 0);
+      if (submissionVersion < 1 || !delCheck.id_document_path || !delCheck.selfie_path) {
+        return jsonResponse(
+          400,
+          { ok: false, error: "Delegate has no complete KYC upload on file." },
+          cors.headers,
+        );
+      }
+
+      const { error: approvalInsertErr } = await supabaseAdmin
+        .from("election_kyc_approvals")
+        .upsert(
+          {
+            delegate_id: delegateId,
+            submission_version: submissionVersion,
+            officer_id: callerProfile.id,
+          },
+          { onConflict: "delegate_id,submission_version,officer_id", ignoreDuplicates: true },
+        );
+
+      if (approvalInsertErr) {
+        console.error("Failed recording direct admin KYC approval:", approvalInsertErr.message);
+        return jsonResponse(500, { ok: false, error: "Unable to record KYC approval." }, cors.headers);
+      }
+
+      const { data: updatedDel, error: delUpdateErr } = await supabaseAdmin
+        .from("election_delegates")
+        .update({
+          kyc_status: "approved",
+          rejection_reason: null,
+        })
+        .eq("id", delegateId)
+        .eq("election_id", electionId)
+        .in("kyc_status", ["submitted", "partially_approved"])
+        .select("id, kyc_status, kyc_submission_version")
+        .maybeSingle();
+
+      if (delUpdateErr || !updatedDel) {
+        return jsonResponse(
+          409,
+          { ok: false, error: "Delegate KYC status changed before approval could be saved. Please refresh." },
+          cors.headers,
+        );
+      }
+
+      const { count: approvalsCount } = await supabaseAdmin
+        .from("election_kyc_approvals")
+        .select("id", { count: "exact", head: true })
+        .eq("delegate_id", delegateId)
+        .eq("submission_version", submissionVersion);
+
+      resultObj = {
+        delegate_id: delegateId,
+        election_id: electionId,
+        kyc_status: "approved",
+        kyc_submission_version: submissionVersion,
+        approvals_count: approvalsCount ?? 1,
+        rejection_reason: null,
+      };
+    } else {
+      const { data: rpcResult, error: rpcErr } = await supabaseAdmin.rpc("rpc_review_delegate_kyc", {
+        p_delegate_id: delegateId,
+        p_officer_id: callerProfile.id,
+        p_decision: decision,
+        p_rejection_reason: decision === "reject" ? rejectionReason : null,
+      });
+
+      if (rpcErr || !rpcResult || typeof rpcResult !== "object") {
+        const msg = rpcErr?.message || "Failed to submit KYC review.";
+        const status = msg.toLowerCase().includes("already approved") ||
+            msg.toLowerCase().includes("only permitted") ||
+            msg.toLowerCase().includes("not awaiting")
+          ? 409
+          : 400;
+        return jsonResponse(status, { ok: false, error: msg }, cors.headers);
+      }
+
+      resultObj = rpcResult as Record<string, unknown>;
     }
-
-    const resultObj = rpcResult as Record<string, unknown>;
 
     await writeElectionAuditLog(supabaseAdmin, {
       electionId,
