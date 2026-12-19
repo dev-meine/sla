@@ -8,6 +8,56 @@ import { sortBoardMembers } from '../utils/boardOrder';
 
 type BoardMember = Database['public']['Tables']['board_members']['Row'];
 
+function getMemberInitials(name: string): string {
+  const parts = name
+    .replace(/^(mr|mrs|ms|miss|dr|prof|hon)\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) return 'SL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+const BoardMemberPortrait: React.FC<{ name: string; image: string | null }> = ({ name, image }) => {
+  const [hasImageError, setHasImageError] = useState(false);
+
+  useEffect(() => {
+    setHasImageError(false);
+  }, [image]);
+
+  if (!image || hasImageError) {
+    return (
+      <div
+        className="relative pb-[100%] overflow-hidden bg-gradient-to-br from-primary-50 via-slate-50 to-primary-100/70"
+        aria-label={`${name} portrait placeholder`}
+      >
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="w-24 h-24 rounded-full bg-white/90 border border-primary-200/80 shadow-sm flex items-center justify-center">
+            <span className="text-2xl font-semibold tracking-wide text-primary-700">
+              {getMemberInitials(name)}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative pb-[100%] overflow-hidden bg-slate-100">
+      <img
+        src={image}
+        alt={name}
+        loading="lazy"
+        decoding="async"
+        className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+        onError={() => setHasImageError(true)}
+      />
+    </div>
+  );
+};
+
 const BoardPage: React.FC = () => {
   const [boardMembers, setBoardMembers] = useState<BoardMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -94,23 +144,13 @@ const BoardPage: React.FC = () => {
             >
               {boardMembers.map((member) => (
                 <motion.div key={member.id} className="bg-white rounded-2xl border border-slate-100 overflow-hidden group hover:shadow-md transition-shadow duration-300" variants={item}>
-                  <div className="relative pb-[100%] overflow-hidden">
-                    <img 
-                      src={member.image || "https://images.pexels.com/photos/2379005/pexels-photo-2379005.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=1"}
-                      alt={member.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
-                      onError={(e) => {
-                        const target = e.target as HTMLImageElement;
-                        target.src = "https://images.pexels.com/photos/2379005/pexels-photo-2379005.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=1";
-                      }}
-                    />
-                  </div>
+                  <BoardMemberPortrait name={member.name} image={member.image} />
                   <div className="p-6">
                     <h3 className="text-xl mb-1 text-slate-900">{member.name}</h3>
                     <p className="text-primary-600 font-medium mb-4">{member.position}</p>
-                    <p className="text-slate-600 mb-4 text-sm leading-relaxed">{member.bio}</p>
+                    {member.bio && (
+                      <p className="text-slate-600 mb-4 text-sm leading-relaxed">{member.bio}</p>
+                    )}
                     <a 
                       href={`mailto:${member.position.toLowerCase().replace(/[^a-z0-9]/g, '')}@slsdwa.org`}
                       className="inline-flex items-center text-sm font-medium text-slate-500 hover:text-primary-600 transition-colors"

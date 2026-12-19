@@ -47,6 +47,7 @@ const AdminBoard: React.FC = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [memberToDelete, setMemberToDelete] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
 
   const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<BoardMember>({
     defaultValues: {
@@ -90,6 +91,7 @@ const AdminBoard: React.FC = () => {
       const sorted = sortBoardMembers(data || []);
       setBoardMembers(sorted);
       setSavedMembers(sorted);
+      setFailedImageIds({});
       setHasUnsavedOrder(false);
     } catch (error) {
       console.error('Error fetching board members:', error);
@@ -793,20 +795,18 @@ const AdminBoard: React.FC = () => {
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-3">
-                          {member.image ? (
+                          {member.image && !failedImageIds[member.id] ? (
                             <img
                               src={member.image}
                               alt={member.name}
                               className="h-11 w-11 rounded-full object-cover border border-slate-200 flex-shrink-0"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                target.src =
-                                  'https://images.pexels.com/photos/2379005/pexels-photo-2379005.jpeg?auto=compress&cs=tinysrgb&w=1260&h=750&dpr=1';
+                              onError={() => {
+                                setFailedImageIds((prev) => ({ ...prev, [member.id]: true }));
                               }}
                             />
                           ) : (
                             <div className="h-11 w-11 rounded-full bg-primary-50 border border-primary-100 flex items-center justify-center flex-shrink-0 text-primary-600 font-bold text-sm">
-                              {member.name.charAt(0)}
+                              {member.name.charAt(0).toUpperCase()}
                             </div>
                           )}
                           <div className="min-w-0">

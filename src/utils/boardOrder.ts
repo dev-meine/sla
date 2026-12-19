@@ -6,26 +6,26 @@ export interface OrderableBoardMember {
 
 /**
  * Official Sierra Leone Aquatics Executive Board protocol order:
- * 1. President (Mohamed Abdul Turay)
- * 2. Vice-President (Philip Momoh Bangura)
- * 3. Secretary General (Abdul Turay)
- * 4. Asst. Secretary General (Jadakris Kamara)
- * 5. Treasurer (Kadiatu Kalilu)
- * 6. Women's Rep (Hawa Dauda)
- * 7. Public Relations Officers (Reginald Brian O. Sawyerr, Lydia Y. Tucker)
- * 8. Members (Ibrahim S. Mansaray, James Fassineh Koroma)
- * 9. Honorary President (George Spilsbury-Williams)
+ * 1. President
+ * 2. Vice President
+ * 3. Secretary General
+ * 4. Assistant Secretary General
+ * 5. Treasurer
+ * 6. Women's Representative
+ * 7. Public Relations Officers (PRO I, PRO II, PRO III)
+ * 8. Executive / Ex-Officio Members
+ * 9. Honorary President
+ * 10. Appointed Technical & Medical Staff (Technical Director, Team Medic)
  */
 export function getExecutiveProtocolRank(member: OrderableBoardMember): number {
   const pos = (member.position || '').toLowerCase().trim();
-  const name = (member.name || '').toLowerCase().trim();
 
-  // Honorary President sits at the end of the official roster
-  if (pos.includes('honorary') || name.includes('spilsbury')) {
+  // Honorary President sits after elected executive officers
+  if (pos.includes('honorary')) {
     return 90;
   }
 
-  // Vice-President (must check before President)
+  // Vice President (must check before President)
   if (
     (pos.includes('vice') && pos.includes('president')) ||
     /\bvp\b/.test(pos)
@@ -61,32 +61,36 @@ export function getExecutiveProtocolRank(member: OrderableBoardMember): number {
     return 60;
   }
 
-  // Public Relations Officers (PRO 1 before PRO 2)
+  // Public Relations Officers (check III/3 before II/2 before I/1)
   if (
     pos.includes('public') ||
     pos.includes('publice') ||
     pos.includes('relations') ||
-    /\bpro\b/.test(pos) ||
-    /\bpro\s*[12]\b/.test(pos)
+    /\bpro\s*[123]?\b/.test(pos)
   ) {
-    if (pos.includes('1') || name.includes('reginald') || name.includes('sawyerr')) {
-      return 70;
+    if (/\b(iii|3)\b/.test(pos) || /\bpro\s*3\b/.test(pos)) {
+      return 72;
     }
-    if (pos.includes('2') || name.includes('lydia') || name.includes('tucker')) {
+    if (/\b(ii|2)\b/.test(pos) || /\bpro\s*2\b/.test(pos)) {
       return 71;
     }
-    return 72;
+    if (/\b(i|1)\b/.test(pos) || /\bpro\s*1\b/.test(pos)) {
+      return 70;
+    }
+    return 73;
   }
 
-  // Executive Members (Ibrahim S. Mansaray, James Fassineh Koroma)
+  // Executive / Ex-Officio Members
   if (pos.includes('member') || pos.includes('ex-officio') || pos.includes('ex officio')) {
-    if (name.includes('ibrahim') || name.includes('mansaray')) {
-      return 80;
-    }
-    if (name.includes('james') || name.includes('koroma') || name.includes('fassineh')) {
-      return 81;
-    }
-    return 82;
+    return 80;
+  }
+
+  // Appointed Technical & Medical Officials
+  if (pos.includes('technical')) {
+    return 95;
+  }
+  if (pos.includes('medic') || pos.includes('medical')) {
+    return 96;
   }
 
   return 100;
