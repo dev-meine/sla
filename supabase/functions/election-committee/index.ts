@@ -1050,6 +1050,285 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
+  // 2C. DIRECT FREEZE VOTER ROLL (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "freeze_roll_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct voter roll freeze is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: election, error: electionErr } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .maybeSingle();
+
+    if (electionErr || !election) {
+      return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
+    }
+
+    if (election.status !== "registration_open") {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Voter roll can only be frozen while registration is open." },
+        cors.headers,
+      );
+    }
+
+    const [{ count: liveApprovedCount }, hashRes] = await Promise.all([
+      supabaseAdmin
+        .from("election_delegates")
+        .select("id", { count: "exact", head: true })
+        .eq("election_id", electionId)
+        .eq("kyc_status", "approved"),
+      supabaseAdmin.rpc("rpc_compute_approved_roll_hash", { p_election_id: electionId }),
+    ]);
+
+    if ((liveApprovedCount ?? 0) < 1) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Cannot freeze a voter roll with zero approved delegates." },
+        cors.headers,
+      );
+    }
+
+    if (hashRes.error || typeof hashRes.data !== "string") {
+      return jsonResponse(500, { ok: false, error: "Failed to compute accredited voter roll hash." }, cors.headers);
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: updatedElection, error: updErr } = await supabaseAdmin
+      .from("elections")
+      .update({
+        status: "roll_frozen",
+        roll_frozen_at: nowIso,
+        approved_roll_hash: hashRes.data,
+      })
+      .eq("id", electionId)
+      .eq("status", "registration_open")
+      .select("*")
+      .maybeSingle();
+
+    if (updErr || !updatedElection) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Could not freeze voter roll due to concurrent state change." },
+        cors.headers,
+      );
+    }
+
+    // Supersede any stale pending freeze_roll proposals
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .eq("action_type", "freeze_roll")
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "roll_frozen_by_admin",
+      targetId: electionId,
+      details: {
+        accredited_count: liveApprovedCount ?? 0,
+        approved_roll_hash: hashRes.data,
+      },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(updatedElection as Record<string, unknown>),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 2D. DIRECT OPEN VOTING (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "open_voting_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct voting opening is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: election, error: electionErr } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .maybeSingle();
+
+    if (electionErr || !election) {
+      return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
+    }
+
+    if (election.status !== "roll_frozen") {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Voting can only be opened after the voter roll is frozen." },
+        cors.headers,
+      );
+    }
+
+    let votingEndsAt: string | null = null;
+    if (typeof body.votingEndsAt === "string" && body.votingEndsAt.trim().length > 0) {
+      const parsedEnd = parseFutureIsoDate(body.votingEndsAt);
+      if (!parsedEnd.ok) {
+        return jsonResponse(400, { ok: false, error: parsedEnd.error }, cors.headers);
+      }
+      votingEndsAt = parsedEnd.iso;
+    }
+
+    const currentRound = election.current_round as number;
+
+    const { data: raceList, error: racesErr } = await supabaseAdmin
+      .from("election_races")
+      .select("id, position_title, display_order")
+      .eq("election_id", electionId)
+      .order("display_order", { ascending: true });
+
+    const typedRaceList = (raceList ?? []) as Array<Record<string, unknown>>;
+    if (racesErr || typedRaceList.length < 1) {
+      return jsonResponse(409, { ok: false, error: "No election positions are configured." }, cors.headers);
+    }
+
+    const { data: activeCands, error: candsErr } = await supabaseAdmin
+      .from("election_candidates")
+      .select("id, race_id")
+      .in("race_id", typedRaceList.map((r: Record<string, unknown>) => r.id as string))
+      .eq("is_active", true);
+
+    if (candsErr) {
+      return jsonResponse(500, { ok: false, error: "Failed loading active candidates." }, cors.headers);
+    }
+
+    const countByRace = new Map<string, number>();
+    for (const c of (activeCands ?? []) as Array<Record<string, unknown>>) {
+      const rid = c.race_id as string;
+      countByRace.set(rid, (countByRace.get(rid) ?? 0) + 1);
+    }
+
+    const roundRaceRows: Array<{
+      election_id: string;
+      round_number: number;
+      race_id: string;
+      ballot_mode: "unopposed" | "contested";
+      eligible_candidate_ids: null;
+      seats_to_fill: null;
+    }> = [];
+
+    for (const r of typedRaceList) {
+      const activeCount = countByRace.get(r.id as string) ?? 0;
+      if (activeCount < 1) {
+        return jsonResponse(
+          409,
+          { ok: false, error: `Position "${r.position_title}" has no active candidates.` },
+          cors.headers,
+        );
+      }
+      roundRaceRows.push({
+        election_id: electionId,
+        round_number: currentRound,
+        race_id: r.id as string,
+        ballot_mode: activeCount === 1 ? "unopposed" : "contested",
+        eligible_candidate_ids: null,
+        seats_to_fill: null,
+      });
+    }
+
+    const { error: rrErr } = await supabaseAdmin
+      .from("election_round_races")
+      .upsert(roundRaceRows, { onConflict: "election_id,round_number,race_id" });
+
+    if (rrErr) {
+      console.error("Failed populating election_round_races:", rrErr.message);
+      return jsonResponse(500, { ok: false, error: "Failed to initialize round ballot positions." }, cors.headers);
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: updatedElection, error: updErr } = await supabaseAdmin
+      .from("elections")
+      .update({
+        status: "voting_open",
+        voting_opens_at: nowIso,
+        voting_ends_at: votingEndsAt,
+      })
+      .eq("id", electionId)
+      .eq("status", "roll_frozen")
+      .select("*")
+      .maybeSingle();
+
+    if (updErr || !updatedElection) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Could not open voting due to concurrent state change." },
+        cors.headers,
+      );
+    }
+
+    // Supersede any stale pending open_voting proposals
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .eq("action_type", "open_voting")
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "voting_opened_by_admin",
+      targetId: electionId,
+      details: {
+        round_number: currentRound,
+        race_count: roundRaceRows.length,
+        voting_ends_at: votingEndsAt,
+      },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(updatedElection as Record<string, unknown>),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
   // 3. GET KYC SIGNED URLS (60s expiry, audit-logged)
   // ==========================================================================
   if (action === "get_kyc_signed_urls") {

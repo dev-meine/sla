@@ -754,6 +754,8 @@ export interface RegenerateAccessCodeResponse {
 export type ElectionCommitteeActionName =
   | 'get_committee_workspace'
   | 'open_registration_direct'
+  | 'freeze_roll_direct'
+  | 'open_voting_direct'
   | 'get_kyc_signed_urls'
   | 'review_kyc'
   | 'propose_action'
@@ -763,6 +765,15 @@ export type ElectionCommitteeActionName =
 
 export interface OpenRegistrationDirectPayload {
   electionId: string;
+}
+
+export interface FreezeRollDirectPayload {
+  electionId: string;
+}
+
+export interface OpenVotingDirectPayload {
+  electionId: string;
+  votingEndsAt?: string | null;
 }
 
 export interface OpenRegistrationDirectResponse {

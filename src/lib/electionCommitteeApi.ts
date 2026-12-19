@@ -8,11 +8,13 @@ import type {
   ElectionAuditLogsResponse,
   ElectionCommitteeActionName,
   ElectionEdgeEnvelope,
+  FreezeRollDirectPayload,
   GetElectionAuditLogsPayload,
   GetKycSignedUrlsPayload,
   KycSignedUrlsResponse,
   OpenRegistrationDirectPayload,
   OpenRegistrationDirectResponse,
+  OpenVotingDirectPayload,
   ProposeCommitteeActionPayload,
   ReviewKycPayload,
   ReviewKycResponse,
@@ -69,6 +71,22 @@ export async function openRegistrationDirect(
   payload: OpenRegistrationDirectPayload
 ): Promise<OpenRegistrationDirectResponse> {
   return invokeElectionCommittee<OpenRegistrationDirectResponse>('open_registration_direct', {
+    ...payload,
+  });
+}
+
+export async function freezeRollDirect(
+  payload: FreezeRollDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('freeze_roll_direct', {
+    ...payload,
+  });
+}
+
+export async function openVotingDirect(
+  payload: OpenVotingDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('open_voting_direct', {
     ...payload,
   });
 }

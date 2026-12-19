@@ -36,7 +36,9 @@ import {
 import {
   cancelCommitteeAction,
   confirmCommitteeAction,
+  freezeRollDirect,
   openRegistrationDirect,
+  openVotingDirect,
   proposeCommitteeAction,
 } from '../../../lib/electionCommitteeApi';
 import {
@@ -98,7 +100,10 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
   const currentOfficerId = workspace.currentOfficerId;
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [isDirectOpenModalOpen, setIsDirectOpenModalOpen] = useState(false);
+  const [directModalType, setDirectModalType] = useState<
+    null | 'open_registration' | 'freeze_roll' | 'open_voting'
+  >(null);
+  const [directDeadlineUtc, setDirectDeadlineUtc] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<CommitteeActionWithActors | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CommitteeActionWithActors | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -288,20 +293,74 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
     }
   };
 
-  const handleDirectOpenRegistration = async () => {
+  const handleDirectAction = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!directModalType) return;
     setModalError(null);
-    setBusyAction('open_registration_direct');
-    try {
-      await openRegistrationDirect({ electionId: election.id });
-      setIsDirectOpenModalOpen(false);
-      onSuccess('Registration is now open. Delegates can submit ID and live selfie.');
-      await onRefresh();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to open registration.';
-      setModalError(msg);
-      onError(msg);
-    } finally {
-      setBusyAction(null);
+
+    if (directModalType === 'open_registration') {
+      setBusyAction('open_registration_direct');
+      try {
+        await openRegistrationDirect({ electionId: election.id });
+        setDirectModalType(null);
+        onSuccess('Registration is now open. Delegates can submit ID and live selfie.');
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to open registration.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+
+    if (directModalType === 'freeze_roll') {
+      setBusyAction('freeze_roll_direct');
+      try {
+        await freezeRollDirect({ electionId: election.id });
+        setDirectModalType(null);
+        onSuccess('Voter roll frozen. You can now open voting.');
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to freeze voter roll.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+
+    if (directModalType === 'open_voting') {
+      let votingEndsAt: string | null = null;
+      if (directDeadlineUtc.trim()) {
+        const parsedIso = fromUtcDateTimeInputValue(directDeadlineUtc);
+        if (!parsedIso) {
+          setModalError('Please enter a valid UTC/GMT date and time.');
+          return;
+        }
+        if (new Date(parsedIso).getTime() <= Date.now()) {
+          setModalError('Voting deadline must be in the future (UTC/GMT).');
+          return;
+        }
+        votingEndsAt = parsedIso;
+      }
+
+      setBusyAction('open_voting_direct');
+      try {
+        await openVotingDirect({ electionId: election.id, votingEndsAt });
+        setDirectModalType(null);
+        setDirectDeadlineUtc('');
+        onSuccess('Voting is now open! Accredited delegates can set their PIN and cast ballots.');
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to open voting.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
     }
   };
 
@@ -397,7 +456,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       icon: <Lock size={16} />,
       disabledReason:
         workspace.turnout.accreditedCount < 1
-          ? 'Requires at least 1 approved (2/2) delegate.'
+          ? 'Requires at least 1 approved delegate.'
           : undefined,
     });
   } else if (election.status === 'roll_frozen') {
@@ -814,8 +873,12 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {availableProposals.map((item) => {
-              const isDirectOpenAction = item.type === 'open_registration' && canOpenDirectly;
-              const alreadyPending = !isDirectOpenAction && pendingActionTypes.has(item.type);
+              const isDirectAdminAction =
+                canOpenDirectly &&
+                (item.type === 'open_registration' ||
+                  item.type === 'freeze_roll' ||
+                  item.type === 'open_voting');
+              const alreadyPending = !isDirectAdminAction && pendingActionTypes.has(item.type);
               const isDisabled = !isOfficer || alreadyPending || Boolean(item.disabledReason);
 
               const buttonToneClass =
@@ -861,9 +924,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                     type="button"
                     disabled={isDisabled}
                     onClick={() => {
-                      if (isDirectOpenAction) {
+                      if (
+                        isDirectAdminAction &&
+                        (item.type === 'open_registration' ||
+                          item.type === 'freeze_roll' ||
+                          item.type === 'open_voting')
+                      ) {
                         setModalError(null);
-                        setIsDirectOpenModalOpen(true);
+                        setDirectDeadlineUtc('');
+                        setDirectModalType(item.type);
                       } else {
                         openProposeModal(item.type);
                       }
@@ -874,8 +943,8 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                     <span>
                       {!isOfficer
                         ? 'Electoral Officer Only'
-                        : isDirectOpenAction
-                          ? 'Open Registration'
+                        : isDirectAdminAction
+                          ? item.title
                           : alreadyPending
                             ? 'Pending Sign-Off'
                             : `Propose ${item.title}`}
@@ -1092,67 +1161,147 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         )}
       </div>
 
-      {/* Direct Open Registration Dialog (Authorized Admin) */}
+      {/* Direct Lifecycle Transition Dialog (Authorized Admin: Open Registration / Freeze Roll / Open Voting) */}
       <ElectionDialog
-        isOpen={isDirectOpenModalOpen}
-        onClose={() => setIsDirectOpenModalOpen(false)}
-        labelledBy="direct-open-registration-title"
+        isOpen={Boolean(directModalType)}
+        onClose={() => setDirectModalType(null)}
+        labelledBy="direct-transition-title"
         maxWidthClass="max-w-md"
       >
-        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-          <h2 id="direct-open-registration-title" className="text-base font-bold text-slate-900 font-heading">
-            Open Registration
-          </h2>
-          <button
-            type="button"
-            onClick={() => setIsDirectOpenModalOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60"
-            aria-label="Close modal"
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="p-6 space-y-4">
-          {modalError && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
-              <AlertCircle size={15} className="text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-medium text-rose-800">{modalError}</p>
+        {directModalType && (
+          <>
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+              <h2 id="direct-transition-title" className="text-base font-bold text-slate-900 font-heading">
+                {directModalType === 'open_registration'
+                  ? 'Open Registration'
+                  : directModalType === 'freeze_roll'
+                    ? 'Freeze Voter Roll'
+                    : 'Open Voting'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDirectModalType(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60"
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
             </div>
-          )}
-
-          <p className="text-xs text-slate-700">
-            Open registration for <strong>{election.title}</strong> ({workspace.races.length} positions ·{' '}
-            {workspace.delegates.length} delegates)? Delegates will be able to sign in and upload their ID and live selfie.
-          </p>
-
-          <div className="pt-2 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={() => setIsDirectOpenModalOpen(false)}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={busyAction === 'open_registration_direct'}
-              onClick={() => void handleDirectOpenRegistration()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 rounded-lg shadow-xs disabled:opacity-50"
-            >
-              {busyAction === 'open_registration_direct' ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  <span>Opening...</span>
-                </>
-              ) : (
-                <>
-                  <Play size={14} />
-                  <span>Open Registration</span>
-                </>
+            <form onSubmit={handleDirectAction} className="p-6 space-y-4">
+              {modalError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2">
+                  <AlertCircle size={15} className="text-rose-600 flex-shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium text-rose-800">{modalError}</p>
+                </div>
               )}
-            </button>
-          </div>
-        </div>
+
+              {directModalType === 'open_registration' && (
+                <p className="text-xs text-slate-700">
+                  Open registration for <strong>{election.title}</strong> ({workspace.races.length} positions ·{' '}
+                  {workspace.delegates.length} delegates)? Delegates will be able to sign in and upload their ID and live selfie.
+                </p>
+              )}
+
+              {directModalType === 'freeze_roll' && (
+                <div className="space-y-3 text-xs text-slate-700">
+                  <p>
+                    Freeze the accredited voter roll for <strong>{election.title}</strong>? Registration and KYC approvals will close immediately.
+                  </p>
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
+                    <p className="font-semibold flex items-center gap-1.5">
+                      <AlertTriangle size={14} className="text-amber-600" />
+                      Accredited Roll Summary
+                    </p>
+                    <p>
+                      <strong>{workspace.turnout.accreditedCount}</strong> of{' '}
+                      <strong>{workspace.turnout.totalEligible}</strong> eligible delegates are approved.
+                      {unverifiedCount > 0 && (
+                        <>
+                          {' '}<strong>{unverifiedCount} unverified delegate(s)</strong> will NOT be able to vote once frozen.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {directModalType === 'open_voting' && (
+                <div className="space-y-3.5 text-xs text-slate-700">
+                  <p>
+                    Open Round {election.current_round} voting for{' '}
+                    <strong>{workspace.turnout.accreditedCount}</strong> accredited delegate(s) across{' '}
+                    <strong>{workspace.races.length}</strong> position(s)? Delegates will immediately be able to set their 6-digit Voting PIN and cast their ballot.
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="direct-voting-deadline"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      Optional Auto-Close Deadline (UTC/GMT)
+                    </label>
+                    <input
+                      id="direct-voting-deadline"
+                      type="datetime-local"
+                      value={directDeadlineUtc}
+                      onChange={(e) => setDirectDeadlineUtc(e.target.value)}
+                      className="admin-input text-xs py-2 font-mono"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Leave blank to keep polls open until closed manually.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setDirectModalType(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(busyAction)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-xs disabled:opacity-50 ${
+                    directModalType === 'freeze_roll'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : directModalType === 'open_voting'
+                        ? 'bg-accent-600 hover:bg-accent-700'
+                        : 'bg-primary-600 hover:bg-primary-700'
+                  }`}
+                >
+                  {busyAction ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>
+                        {directModalType === 'freeze_roll'
+                          ? 'Freezing...'
+                          : 'Opening...'}
+                      </span>
+                    </>
+                  ) : directModalType === 'freeze_roll' ? (
+                    <>
+                      <Lock size={14} />
+                      <span>Freeze Voter Roll</span>
+                    </>
+                  ) : directModalType === 'open_voting' ? (
+                    <>
+                      <Play size={14} />
+                      <span>Open Voting</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={14} />
+                      <span>Open Registration</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </ElectionDialog>
 
       {/* Propose Committee Action Dialog */}
