@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type {
   CancelCommitteeActionPayload,
+  CloseVotingDirectPayload,
   CommitteeActionWithActors,
   CommitteeWorkspaceResponse,
   ConfirmCommitteeActionPayload,
@@ -8,6 +9,7 @@ import type {
   ElectionAuditLogsResponse,
   ElectionCommitteeActionName,
   ElectionEdgeEnvelope,
+  ExtendVotingWindowDirectPayload,
   FreezeRollDirectPayload,
   GetElectionAuditLogsPayload,
   GetKycSignedUrlsPayload,
@@ -16,6 +18,8 @@ import type {
   OpenRegistrationDirectResponse,
   OpenVotingDirectPayload,
   ProposeCommitteeActionPayload,
+  PublishResultsDirectPayload,
+  ReopenVotingDirectPayload,
   ReviewKycPayload,
   ReviewKycResponse,
 } from '../types/elections';
@@ -87,6 +91,38 @@ export async function openVotingDirect(
   payload: OpenVotingDirectPayload
 ): Promise<OpenRegistrationDirectResponse> {
   return invokeElectionCommittee<OpenRegistrationDirectResponse>('open_voting_direct', {
+    ...payload,
+  });
+}
+
+export async function reopenVotingDirect(
+  payload: ReopenVotingDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('reopen_voting_direct', {
+    ...payload,
+  });
+}
+
+export async function extendVotingWindowDirect(
+  payload: ExtendVotingWindowDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('extend_voting_window_direct', {
+    ...payload,
+  });
+}
+
+export async function closeVotingDirect(
+  payload: CloseVotingDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('close_voting_direct', {
+    ...payload,
+  });
+}
+
+export async function publishResultsDirect(
+  payload: PublishResultsDirectPayload
+): Promise<OpenRegistrationDirectResponse> {
+  return invokeElectionCommittee<OpenRegistrationDirectResponse>('publish_results_direct', {
     ...payload,
   });
 }

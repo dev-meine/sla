@@ -448,12 +448,17 @@ const ElectionResultsPage: React.FC = () => {
                   <p className="text-slate-600 mt-0.5">
                     Published by:{' '}
                     <span className="font-semibold text-slate-800">
-                      {resultsData.roundSummary.published_by_1_name || 'Electoral Officer 1'}
-                    </span>{' '}
-                    &amp;{' '}
-                    <span className="font-semibold text-slate-800">
-                      {resultsData.roundSummary.published_by_2_name || 'Electoral Officer 2'}
+                      {resultsData.roundSummary.published_by_1_name || 'Election Administrator'}
                     </span>
+                    {resultsData.roundSummary.published_by_2 && (
+                      <>
+                        {' '}
+                        &amp;{' '}
+                        <span className="font-semibold text-slate-800">
+                          {resultsData.roundSummary.published_by_2_name || 'Electoral Officer 2'}
+                        </span>
+                      </>
+                    )}
                   </p>
                 </div>
               </div>

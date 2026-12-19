@@ -1329,6 +1329,360 @@ Deno.serve(async (req: Request) => {
   }
 
   // ==========================================================================
+  // 2E. DIRECT REOPEN VOTING (Authorized Sole Code Issuer Super Admin Only)
+  //     Preserves all cast ballots, receipts & turnout; clears current-round
+  //     certification/publication snapshot if reopening from certified.
+  // ==========================================================================
+  if (action === "reopen_voting_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct voting reopen is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: election, error: electionErr } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .maybeSingle();
+
+    if (electionErr || !election) {
+      return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
+    }
+
+    const previousStatus = election.status as string;
+    if (previousStatus !== "voting_closed" && previousStatus !== "certified") {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Voting can only be reopened from voting_closed or certified status." },
+        cors.headers,
+      );
+    }
+
+    let votingEndsAt: string | null = null;
+    if (typeof body.votingEndsAt === "string" && body.votingEndsAt.trim().length > 0) {
+      const parsedEnd = parseFutureIsoDate(body.votingEndsAt);
+      if (!parsedEnd.ok) {
+        return jsonResponse(400, { ok: false, error: parsedEnd.error }, cors.headers);
+      }
+      votingEndsAt = parsedEnd.iso;
+    }
+
+    const currentRound = election.current_round as number;
+
+    if (previousStatus === "certified") {
+      const [delReceipts, delResults, delSummary] = await Promise.all([
+        supabaseAdmin
+          .from("election_published_receipts")
+          .delete()
+          .eq("election_id", electionId)
+          .eq("round_number", currentRound),
+        supabaseAdmin
+          .from("election_results")
+          .delete()
+          .eq("election_id", electionId)
+          .eq("round_number", currentRound),
+        supabaseAdmin
+          .from("election_round_summaries")
+          .delete()
+          .eq("election_id", electionId)
+          .eq("round_number", currentRound),
+      ]);
+
+      if (delReceipts.error || delResults.error || delSummary.error) {
+        console.error("Failed clearing certified round snapshot before reopen:", {
+          receiptsErr: delReceipts.error?.message,
+          resultsErr: delResults.error?.message,
+          summaryErr: delSummary.error?.message,
+        });
+        return jsonResponse(500, { ok: false, error: "Failed to uncertify round before reopening." }, cors.headers);
+      }
+    }
+
+    const { data: updatedElection, error: updErr } = await supabaseAdmin
+      .from("elections")
+      .update({
+        status: "voting_open",
+        voting_ends_at: votingEndsAt,
+      })
+      .eq("id", electionId)
+      .in("status", ["voting_closed", "certified"])
+      .select("*")
+      .maybeSingle();
+
+    if (updErr || !updatedElection) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Could not reopen voting due to concurrent state change." },
+        cors.headers,
+      );
+    }
+
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .in("action_type", ["close_voting", "unseal_and_certify", "publish_results", "open_runoff"])
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "voting_reopened_by_admin",
+      targetId: electionId,
+      details: {
+        previous_status: previousStatus,
+        round_number: currentRound,
+        voting_ends_at: votingEndsAt,
+      },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(updatedElection as Record<string, unknown>),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 2F. DIRECT EXTEND VOTING WINDOW (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "extend_voting_window_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct deadline extension is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const parsedEnd = parseFutureIsoDate(body.votingEndsAt);
+    if (!parsedEnd.ok) {
+      return jsonResponse(400, { ok: false, error: parsedEnd.error }, cors.headers);
+    }
+
+    const { data: updatedElection, error: updErr } = await supabaseAdmin
+      .from("elections")
+      .update({ voting_ends_at: parsedEnd.iso })
+      .eq("id", electionId)
+      .eq("status", "voting_open")
+      .select("*")
+      .maybeSingle();
+
+    if (updErr || !updatedElection) {
+      return jsonResponse(
+        409,
+        { ok: false, error: "Voting window can only be extended while voting is open." },
+        cors.headers,
+      );
+    }
+
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .eq("action_type", "extend_voting_window")
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "voting_window_extended_by_admin",
+      targetId: electionId,
+      details: { voting_ends_at: parsedEnd.iso },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(updatedElection as Record<string, unknown>),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 2G. DIRECT CLOSE VOTING (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "close_voting_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct voting closure is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: closeRes, error: closeErr } = await supabaseAdmin.rpc("rpc_close_election_voting", {
+      p_election_id: electionId,
+    });
+
+    if (closeErr || !closeRes) {
+      return jsonResponse(
+        409,
+        { ok: false, error: closeErr?.message || "Unable to close voting right now." },
+        cors.headers,
+      );
+    }
+
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .in("action_type", ["close_voting", "extend_voting_window"])
+      .eq("status", "pending");
+
+    const { data: updatedElection } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .single();
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "voting_closed_by_admin",
+      targetId: electionId,
+      details: { result: closeRes },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: updatedElection
+            ? normalizeElectionRecord(updatedElection as Record<string, unknown>)
+            : null,
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
+  // 2H. DIRECT PUBLISH OFFICIAL RESULTS (Authorized Sole Code Issuer Super Admin Only)
+  // ==========================================================================
+  if (action === "publish_results_direct") {
+    if (!isAuthorizedSuperAdmin) {
+      return jsonResponse(
+        403,
+        { ok: false, error: "Forbidden: Direct results publishing is restricted to the authorized Super Administrator." },
+        cors.headers,
+      );
+    }
+
+    const electionId = typeof body.electionId === "string" ? body.electionId.trim() : "";
+    if (!UUID_REGEX.test(electionId)) {
+      return jsonResponse(400, { ok: false, error: "Invalid election ID." }, cors.headers);
+    }
+
+    const { data: election, error: electionErr } = await supabaseAdmin
+      .from("elections")
+      .select("*")
+      .eq("id", electionId)
+      .maybeSingle();
+
+    if (electionErr || !election) {
+      return jsonResponse(404, { ok: false, error: "Election not found." }, cors.headers);
+    }
+
+    const targetRound =
+      typeof body.roundNumber === "number" && Number.isInteger(body.roundNumber) && body.roundNumber >= 1
+        ? body.roundNumber
+        : (election.current_round as number);
+
+    const nowIso = new Date().toISOString();
+    const { data: updatedSummary, error: pubErr } = await supabaseAdmin
+      .from("election_round_summaries")
+      .update({
+        published_at: nowIso,
+        published_by_1: callerProfile.id,
+        published_by_2: null,
+      })
+      .eq("election_id", electionId)
+      .eq("round_number", targetRound)
+      .is("published_at", null)
+      .select("id")
+      .maybeSingle();
+
+    if (pubErr || !updatedSummary) {
+      return jsonResponse(
+        409,
+        { ok: false, error: `Round ${targetRound} is either not certified yet or already published.` },
+        cors.headers,
+      );
+    }
+
+    await supabaseAdmin
+      .from("election_committee_actions")
+      .update({ status: "superseded" })
+      .eq("election_id", electionId)
+      .eq("action_type", "publish_results")
+      .eq("status", "pending");
+
+    await writeElectionAuditLog(supabaseAdmin, {
+      electionId,
+      actorId: callerUser.id,
+      actorEmail: callerProfile.email,
+      actorRole: callerProfile.role,
+      action: "results_published_by_admin",
+      targetId: electionId,
+      details: { round_number: targetRound },
+      ipAddress,
+      userAgent,
+    });
+
+    return jsonResponse(
+      200,
+      {
+        ok: true,
+        data: {
+          election: normalizeElectionRecord(election as Record<string, unknown>),
+        },
+      },
+      cors.headers,
+    );
+  }
+
+  // ==========================================================================
   // 3. GET KYC SIGNED URLS (60s expiry, audit-logged)
   // ==========================================================================
   if (action === "get_kyc_signed_urls") {

@@ -103,8 +103,10 @@ const CertifiedResultsTab: React.FC<CertifiedResultsTabProps> = ({ workspace }) 
               {isPublished ? (
                 <>
                   Published {formatDateTimeUtc(activeSummary.published_at)} ·{' '}
-                  {activeSummary.published_by_1_name || 'Officer 1'} &amp;{' '}
-                  {activeSummary.published_by_2_name || 'Officer 2'}
+                  {activeSummary.published_by_1_name || 'Admin'}
+                  {activeSummary.published_by_2 ? (
+                    <> &amp; {activeSummary.published_by_2_name || 'Officer 2'}</>
+                  ) : null}
                 </>
               ) : (
                 <>Certified {formatDateTimeUtc(activeSummary.certified_at)} · Not yet published</>

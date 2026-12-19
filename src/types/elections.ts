@@ -770,6 +770,10 @@ export type ElectionCommitteeActionName =
   | 'open_registration_direct'
   | 'freeze_roll_direct'
   | 'open_voting_direct'
+  | 'reopen_voting_direct'
+  | 'extend_voting_window_direct'
+  | 'close_voting_direct'
+  | 'publish_results_direct'
   | 'get_kyc_signed_urls'
   | 'review_kyc'
   | 'propose_action'
@@ -788,6 +792,25 @@ export interface FreezeRollDirectPayload {
 export interface OpenVotingDirectPayload {
   electionId: string;
   votingEndsAt?: string | null;
+}
+
+export interface ReopenVotingDirectPayload {
+  electionId: string;
+  votingEndsAt?: string | null;
+}
+
+export interface ExtendVotingWindowDirectPayload {
+  electionId: string;
+  votingEndsAt: string;
+}
+
+export interface CloseVotingDirectPayload {
+  electionId: string;
+}
+
+export interface PublishResultsDirectPayload {
+  electionId: string;
+  roundNumber?: number;
 }
 
 export interface OpenRegistrationDirectResponse {

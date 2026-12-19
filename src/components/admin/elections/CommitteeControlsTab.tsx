@@ -35,11 +35,15 @@ import {
 } from './electionUiHelpers';
 import {
   cancelCommitteeAction,
+  closeVotingDirect,
   confirmCommitteeAction,
+  extendVotingWindowDirect,
   freezeRollDirect,
   openRegistrationDirect,
   openVotingDirect,
   proposeCommitteeAction,
+  publishResultsDirect,
+  reopenVotingDirect,
 } from '../../../lib/electionCommitteeApi';
 import {
   COMMITTEE_ACTION_LABELS,
@@ -101,7 +105,14 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [directModalType, setDirectModalType] = useState<
-    null | 'open_registration' | 'freeze_roll' | 'open_voting'
+    | null
+    | 'open_registration'
+    | 'freeze_roll'
+    | 'open_voting'
+    | 'reopen_voting'
+    | 'extend_voting_window'
+    | 'close_voting'
+    | 'publish_results'
   >(null);
   const [directDeadlineUtc, setDirectDeadlineUtc] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<CommitteeActionWithActors | null>(null);
@@ -361,6 +372,103 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       } finally {
         setBusyAction(null);
       }
+      return;
+    }
+
+    if (directModalType === 'reopen_voting') {
+      let votingEndsAt: string | null = null;
+      if (directDeadlineUtc.trim()) {
+        const parsedIso = fromUtcDateTimeInputValue(directDeadlineUtc);
+        if (!parsedIso) {
+          setModalError('Please enter a valid UTC/GMT date and time.');
+          return;
+        }
+        if (new Date(parsedIso).getTime() <= Date.now()) {
+          setModalError('Voting deadline must be in the future (UTC/GMT).');
+          return;
+        }
+        votingEndsAt = parsedIso;
+      }
+
+      setBusyAction('reopen_voting_direct');
+      try {
+        await reopenVotingDirect({ electionId: election.id, votingEndsAt });
+        setDirectModalType(null);
+        setDirectDeadlineUtc('');
+        onSuccess(
+          'Voting reopened! Existing ballots are preserved, and unvoted accredited delegates can vote now.'
+        );
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to reopen voting.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+
+    if (directModalType === 'extend_voting_window') {
+      const parsedIso = fromUtcDateTimeInputValue(directDeadlineUtc);
+      if (!parsedIso) {
+        setModalError('Enter a valid future UTC/GMT closing deadline.');
+        return;
+      }
+      if (new Date(parsedIso).getTime() <= Date.now()) {
+        setModalError('New deadline must be in the future (UTC/GMT).');
+        return;
+      }
+
+      setBusyAction('extend_voting_window_direct');
+      try {
+        await extendVotingWindowDirect({ electionId: election.id, votingEndsAt: parsedIso });
+        setDirectModalType(null);
+        setDirectDeadlineUtc('');
+        onSuccess('Voting deadline extended.');
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to extend voting deadline.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+
+    if (directModalType === 'close_voting') {
+      setBusyAction('close_voting_direct');
+      try {
+        await closeVotingDirect({ electionId: election.id });
+        setDirectModalType(null);
+        onSuccess('Voting closed. Ready to unseal and certify results.');
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to close voting.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+
+    if (directModalType === 'publish_results') {
+      const targetRound = unpublishedCertifiedRounds[0]?.round_number ?? election.current_round;
+      setBusyAction('publish_results_direct');
+      try {
+        await publishResultsDirect({ electionId: election.id, roundNumber: targetRound });
+        setDirectModalType(null);
+        onSuccess(`Round ${targetRound} official results published publicly.`);
+        await onRefresh();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to publish official results.';
+        setModalError(msg);
+        onError(msg);
+      } finally {
+        setBusyAction(null);
+      }
     }
   };
 
@@ -423,7 +531,7 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
 
   // Build available state-matched actions
   const availableProposals: Array<{
-    type: CommitteeActionType;
+    type: CommitteeActionType | 'reopen_voting';
     title: string;
     tone: 'primary' | 'warning' | 'danger' | 'success';
     icon: React.ReactNode;
@@ -488,6 +596,14 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
       tone: 'success',
       icon: <Gavel size={16} />,
     });
+    if (canOpenDirectly) {
+      availableProposals.push({
+        type: 'reopen_voting',
+        title: 'Reopen Voting',
+        tone: 'warning',
+        icon: <RefreshCw size={16} />,
+      });
+    }
   } else if (election.status === 'certified') {
     if (unpublishedCertifiedRounds.length > 0) {
       availableProposals.push({
@@ -495,6 +611,14 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
         title: 'Publish Official Results',
         tone: 'success',
         icon: <Award size={16} />,
+      });
+    }
+    if (canOpenDirectly) {
+      availableProposals.push({
+        type: 'reopen_voting',
+        title: 'Reopen Voting',
+        tone: 'warning',
+        icon: <RefreshCw size={16} />,
       });
     }
     if (tiedRacesCurrentRound.length > 0) {
@@ -877,8 +1001,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                 canOpenDirectly &&
                 (item.type === 'open_registration' ||
                   item.type === 'freeze_roll' ||
-                  item.type === 'open_voting');
-              const alreadyPending = !isDirectAdminAction && pendingActionTypes.has(item.type);
+                  item.type === 'open_voting' ||
+                  item.type === 'reopen_voting' ||
+                  item.type === 'extend_voting_window' ||
+                  item.type === 'close_voting' ||
+                  item.type === 'publish_results');
+              const alreadyPending =
+                !isDirectAdminAction &&
+                item.type !== 'reopen_voting' &&
+                pendingActionTypes.has(item.type);
               const isDisabled = !isOfficer || alreadyPending || Boolean(item.disabledReason);
 
               const buttonToneClass =
@@ -928,12 +1059,22 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                         isDirectAdminAction &&
                         (item.type === 'open_registration' ||
                           item.type === 'freeze_roll' ||
-                          item.type === 'open_voting')
+                          item.type === 'open_voting' ||
+                          item.type === 'reopen_voting' ||
+                          item.type === 'extend_voting_window' ||
+                          item.type === 'close_voting' ||
+                          item.type === 'publish_results')
                       ) {
                         setModalError(null);
-                        setDirectDeadlineUtc('');
+                        setDirectDeadlineUtc(
+                          item.type === 'extend_voting_window'
+                            ? toUtcDateTimeInputValue(
+                                new Date(Date.now() + 30 * 60_000).toISOString()
+                              )
+                            : ''
+                        );
                         setDirectModalType(item.type);
-                      } else {
+                      } else if (item.type !== 'reopen_voting') {
                         openProposeModal(item.type);
                       }
                     }}
@@ -1176,7 +1317,15 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   ? 'Open Registration'
                   : directModalType === 'freeze_roll'
                     ? 'Freeze Voter Roll'
-                    : 'Open Voting'}
+                    : directModalType === 'open_voting'
+                      ? 'Open Voting'
+                      : directModalType === 'reopen_voting'
+                        ? 'Reopen Voting'
+                        : directModalType === 'extend_voting_window'
+                          ? 'Extend Voting Window'
+                          : directModalType === 'close_voting'
+                            ? 'Close Voting'
+                            : 'Publish Official Results'}
               </h2>
               <button
                 type="button"
@@ -1253,6 +1402,75 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                 </div>
               )}
 
+              {directModalType === 'reopen_voting' && (
+                <div className="space-y-3.5 text-xs text-slate-700">
+                  <p>
+                    Reopen Round {election.current_round} voting? All{' '}
+                    <strong>{workspace.turnout.ballotsCast}</strong> existing ballot(s) remain intact and those voters cannot vote again. Unvoted accredited delegates will be able to cast their ballot.
+                  </p>
+                  {election.status === 'certified' && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                      Round {election.current_round} certification and public results will be temporarily cleared until voting is closed and re-certified.
+                    </div>
+                  )}
+                  <div>
+                    <label
+                      htmlFor="direct-reopen-deadline"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      Optional New Auto-Close Deadline (UTC/GMT)
+                    </label>
+                    <input
+                      id="direct-reopen-deadline"
+                      type="datetime-local"
+                      value={directDeadlineUtc}
+                      onChange={(e) => setDirectDeadlineUtc(e.target.value)}
+                      className="admin-input text-xs py-2 font-mono"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Leave blank to keep polls open until you close them manually.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {directModalType === 'extend_voting_window' && (
+                <div className="space-y-3 text-xs text-slate-700">
+                  <p>Set a new future UTC/GMT closing deadline for Round {election.current_round}.</p>
+                  <div>
+                    <label
+                      htmlFor="direct-extend-deadline"
+                      className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+                    >
+                      New Auto-Close Deadline (UTC/GMT) *
+                    </label>
+                    <input
+                      id="direct-extend-deadline"
+                      type="datetime-local"
+                      required
+                      value={directDeadlineUtc}
+                      onChange={(e) => setDirectDeadlineUtc(e.target.value)}
+                      className="admin-input text-xs py-2 font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {directModalType === 'close_voting' && (
+                <p className="text-xs text-slate-700">
+                  Close Round {election.current_round} voting immediately? Currently{' '}
+                  <strong>{workspace.turnout.ballotsCast}</strong> of{' '}
+                  <strong>{workspace.turnout.accreditedCount}</strong> accredited delegate(s) have cast a ballot.
+                </p>
+              )}
+
+              {directModalType === 'publish_results' && (
+                <p className="text-xs text-slate-700">
+                  Publish certified Round {unpublishedCertifiedRounds[0]?.round_number ?? election.current_round}{' '}
+                  results publicly on <code className="font-mono">/vote/results/{election.slug}</code>?
+                </p>
+              )}
+
               <div className="pt-2 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
@@ -1265,21 +1483,19 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                   type="submit"
                   disabled={Boolean(busyAction)}
                   className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-xs disabled:opacity-50 ${
-                    directModalType === 'freeze_roll'
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : directModalType === 'open_voting'
-                        ? 'bg-accent-600 hover:bg-accent-700'
-                        : 'bg-primary-600 hover:bg-primary-700'
+                    directModalType === 'close_voting'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : directModalType === 'freeze_roll' || directModalType === 'reopen_voting'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : directModalType === 'open_voting' || directModalType === 'publish_results'
+                          ? 'bg-accent-600 hover:bg-accent-700'
+                          : 'bg-primary-600 hover:bg-primary-700'
                   }`}
                 >
                   {busyAction ? (
                     <>
                       <Loader2 size={14} className="animate-spin" />
-                      <span>
-                        {directModalType === 'freeze_roll'
-                          ? 'Freezing...'
-                          : 'Opening...'}
-                      </span>
+                      <span>Working...</span>
                     </>
                   ) : directModalType === 'freeze_roll' ? (
                     <>
@@ -1290,6 +1506,26 @@ const CommitteeControlsTab: React.FC<CommitteeControlsTabProps> = ({
                     <>
                       <Play size={14} />
                       <span>Open Voting</span>
+                    </>
+                  ) : directModalType === 'reopen_voting' ? (
+                    <>
+                      <RefreshCw size={14} />
+                      <span>Reopen Voting</span>
+                    </>
+                  ) : directModalType === 'extend_voting_window' ? (
+                    <>
+                      <Clock size={14} />
+                      <span>Extend Deadline</span>
+                    </>
+                  ) : directModalType === 'close_voting' ? (
+                    <>
+                      <Square size={14} />
+                      <span>Close Voting</span>
+                    </>
+                  ) : directModalType === 'publish_results' ? (
+                    <>
+                      <Award size={14} />
+                      <span>Publish Official Results</span>
                     </>
                   ) : (
                     <>
