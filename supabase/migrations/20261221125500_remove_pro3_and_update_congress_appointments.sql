@@ -3,8 +3,6 @@
 -- move Kadija Antoinette Kamara to Other Congress Appointments as Media Assistant,
 -- and update Hawa Dauda to European Representative across both Congress Appointments and Executive Board.
 
-BEGIN;
-
 -- 1. Remove sealed ballots for the erroneous PRO III race first (candidate_id FK is ON DELETE RESTRICT)
 DELETE FROM app_private.election_ballots
 WHERE election_id = 'cc7123b8-8531-452f-b01c-9096b44f4c97'
@@ -74,5 +72,3 @@ WHERE id = '4e179481-ef38-43eb-a3f5-d003b7ec4f6f';
 UPDATE public.board_members
 SET display_order = 12
 WHERE id = 'e71b61ac-e668-48cf-8250-38cd9c590d27';
-
-COMMIT;
