@@ -14,8 +14,9 @@ export interface OrderableBoardMember {
  * 6. Women's Representative
  * 7. Public Relations Officers (PRO I, PRO II, PRO III)
  * 8. Executive / Ex-Officio Members
- * 9. Honorary President
- * 10. Appointed Technical & Medical Staff (Technical Director, Team Medic)
+ * 9. Appointed Congress Representatives & Assistants (European/Americas Rep, Media Assistant)
+ * 10. Honorary President
+ * 11. Appointed Technical & Medical Staff (Technical Director, Team Medic)
  */
 export function getExecutiveProtocolRank(member: OrderableBoardMember): number {
   const pos = (member.position || '').toLowerCase().trim();
@@ -83,6 +84,17 @@ export function getExecutiveProtocolRank(member: OrderableBoardMember): number {
   // Executive / Ex-Officio Members
   if (pos.includes('member') || pos.includes('ex-officio') || pos.includes('ex officio')) {
     return 80;
+  }
+
+  // Congress-Appointed Regional Representatives & Media Assistant
+  if (pos.includes('european')) {
+    return 85;
+  }
+  if (pos.includes('americas')) {
+    return 86;
+  }
+  if (pos.includes('media')) {
+    return 88;
   }
 
   // Appointed Technical & Medical Officials
