@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **2026-12-23**: Removed the **Other Congress Appointments** section from the public election results page (`src/pages/ElectionResultsPage.tsx`).
 - **2026-12-21**: Applied post-election correction migration live via Supabase CLI (`20261221125500_remove_pro3_and_update_congress_appointments.sql`) and updated Executive Board protocol sorting (`src/utils/boardOrder.ts`):
   - Removed the erroneously included **Public Relations III** position (`Kadija Antoinette Kamara`) from the 2026 Elective General Assembly so strictly **8 elected positions** remain (`Women's Representative` renumbered `9 → 8`, all 13 ballots and receipts intact), added **Media Assistant** (`Kadija Antoinette Kamara`) and **European Representative** (`Hawa Dauda`) to `other_appointments`, recorded an immutable audit log entry, and updated live `public.board_members` (`Hawa Dauda` → `European Representative`, `Kadija Antoinette Kamara` → `Media Assistant`).
   - Updated `src/utils/boardOrder.ts` to rank `European Representative`, `Americas Representative`, and `Media Assistant` directly after elected officers and before appointed Technical/Medical staff.

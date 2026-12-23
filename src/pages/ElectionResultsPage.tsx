@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Users,
   XCircle,
 } from 'lucide-react';
 import VotingShell from '../components/elections/VotingShell';
@@ -238,11 +237,6 @@ const ElectionResultsPage: React.FC = () => {
     if (!resultsData?.results) return [];
     return [...resultsData.results].sort((a, b) => a.display_order - b.display_order);
   }, [resultsData]);
-
-  const sortedAppointments = useMemo(() => {
-    const list = resultsData?.election.other_appointments ?? summary?.election?.other_appointments ?? [];
-    return [...list].sort((a, b) => a.order - b.order);
-  }, [resultsData, summary]);
 
   const election = resultsData?.election ?? summary?.election ?? null;
   const serverTimeIso = resultsData?.serverTime ?? summary?.serverTime ?? null;
@@ -964,45 +958,6 @@ const ElectionResultsPage: React.FC = () => {
               )}
             </div>
           </div>
-
-          {/* ============================================================== */}
-          {/* INFORMATIONAL OTHER CONGRESS APPOINTMENTS CARD                 */}
-          {/* ============================================================== */}
-          {sortedAppointments.length > 0 && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-3 election-print-card">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                    <Users className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                      Other Congress Appointments
-                    </h3>
-                  </div>
-                </div>
-              </div>
-
-              <ol className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                {sortedAppointments.map((item) => (
-                  <li
-                    key={`${item.order}-${item.title}`}
-                    className="px-4 py-3 bg-slate-50/50 flex items-baseline gap-3 text-sm"
-                  >
-                    <span className="font-mono font-bold text-xs text-primary-700 w-5 shrink-0">
-                      {item.order}.
-                    </span>
-                    <div>
-                      <span className="font-semibold text-slate-900">{item.title}</span>
-                      {item.note && (
-                        <p className="text-xs text-slate-600 mt-0.5">{item.note}</p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
         </div>
       )}
     </VotingShell>
